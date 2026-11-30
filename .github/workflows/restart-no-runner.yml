@@ -1,0 +1,46 @@
+name: Restart without a runner
+
+# GitHub sometimes has no macOS runner for a job: after about 15 minutes in the queue, it cancels
+# the job ("The job was not acquired by Runner of type hosted"), and the run fails without a
+# check. This workflow runs on Linux (which has more runners). It starts such a run of Checks or
+# Page check again, up to 3 tries in total. It does not start a run that failed for another
+# reason. It checks out no code, so it is safe also for runs of pull requests from forks.
+
+on:
+  workflow_run:
+    workflows: [Checks, Page check]
+    types: [completed]
+
+permissions:
+  actions: write # start the run again
+  checks: read # read why the job failed
+
+jobs:
+  restart:
+    if: github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      NAME: ${{ github.event.workflow_run.name }}
+    steps:
+      - name: Start the run again if it had no runner
+        run: |
+          jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" --jq '.jobs[].id')
+          no_runner=false
+          for job in $jobs; do
+            if gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message' | grep -q "was not acquired by Runner"; then
+              no_runner=true
+            fi
+          done
+          if [ "$no_runner" != true ]; then
+            echo "$NAME run $RUN_ID failed for another reason; it stays as it is."
+          elif [ "$ATTEMPT" -ge 3 ]; then
+            echo "::warning::$NAME run $RUN_ID had no runner in 3 tries; it is not started again."
+          else
+            gh run rerun "$RUN_ID"
+            echo "$NAME run $RUN_ID had no runner (try $ATTEMPT); started it again."
+          fi
