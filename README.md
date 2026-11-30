@@ -257,7 +257,7 @@ It reports on GitHub issues. Each kind of problem has one issue with its own lab
 | Label | Meaning | What to do |
 | --- | --- | --- |
 | `page-change` | ChatGPT changed its page. The issue lists what users see, each broken hook and failed screen check, and the changed attribute names. | Update the hook in `PageHooks.swift` and `QuickChatPageStyle.swift`. The run's artifact has an image of each page as the panel shows it. |
-| `page-check-session` | The test account's session expired or ChatGPT ended it. Without `SECRETS_TOKEN`, this happened after 12 days. | Run `scripts/renew-page-check-session.sh` on a Mac and sign in with the test account. |
+| `page-check-session` | The test account's session expired or ChatGPT ended it. Without `SECRETS_TOKEN`, this happened after 12 days. The run does not fail, so this issue is the only notice: no failure email every day. | Run `scripts/renew-page-check-session.sh` on a Mac and sign in with the test account. |
 | `page-check-blocked` | The site blocked the check (for example a Cloudflare challenge). | Wait a day. If it stays, the check needs another way to reach the site. |
 | `page-check-failed` | The check itself could not run. | Read the run's log. |
 
