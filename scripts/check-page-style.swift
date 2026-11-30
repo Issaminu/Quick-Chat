@@ -5,7 +5,7 @@
 // Checks the page style against a small page that has the same hooks as chatgpt.com: the
 // empty chat first, then the conversation layout that the page switches to (without loading)
 // after the first message. It also checks that PageHooks names every hook of the style, and
-// that safe mode turns the style off when the style hides the composer.
+// that safe mode starts when the style hides the composer or a part that it needs is gone.
 // scripts/check-page-hooks.swift checks the real page every day.
 import AppKit
 import WebKit
@@ -510,6 +510,26 @@ enum PageStyleCheck {
         print("\(safe ? "PASS" : "FAIL") safe mode: the style turns itself off when it hides the composer")
         if !safe { failures += 1 }
         changedWindow.orderOut(nil)
+
+        // Safe mode: a chat page without a part that the style needs (here the title bar) starts
+        // safe mode 5 + 2 seconds after it loads. A page that is not a chat page does not.
+        let parts = "<div data-app-shell-active-page=\"true\"><main data-app-shell-main-surface><form data-chatgpt-composer><div contenteditable=\"true\" style=\"width:200px\">Draft</div></form></main></div>"
+        var partPages: [WKWebView] = []
+        for path in ["/", "/gpts"] {
+            let page = WKWebView(frame: NSRect(x: 0, y: 0, width: 440, height: 540), configuration: configuration)
+            let pageWindow = NSWindow(contentRect: page.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            pageWindow.contentView = page
+            pageWindow.orderFront(nil)
+            page.loadHTMLString("<!doctype html><html><body>\(parts)</body></html>", baseURL: URL(string: "https://chatgpt.com\(path)"))
+            partPages.append(page)
+        }
+        try await Task.sleep(for: .seconds(9))
+        let reasons = [try await partPages[0].evaluateJavaScript("document.documentElement.dataset.quickChatSafeMode ?? ''") as? String,
+                       try await partPages[1].evaluateJavaScript("document.documentElement.dataset.quickChatSafeMode ?? ''") as? String]
+        let missingFound = reasons == ["missing title bar", ""]
+        print("\(missingFound ? "PASS" : "FAIL") safe mode: a chat page without the title bar starts safe mode, and another page does not \(missingFound ? "" : "(\(reasons))")")
+        if !missingFound { failures += 1 }
+        for page in partPages { page.window?.orderOut(nil) }
 
         // PageHooks names every data attribute and CSS variable of the page that the style and
         // the panel's scripts use, so the daily page check covers them. Attributes that only

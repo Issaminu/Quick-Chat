@@ -19,6 +19,8 @@ final class HeaderButtons: NSView {
     var isAllowed = false { didSet { updateVisibility() } }
     /// The page has a sidebar button for the panel's Sidebar button to press.
     var hasSidebarToggle = true { didSet { updateVisibility() } }
+    /// While the panel's error covers the page, only Close shows.
+    var isPageError = false { didSet { updateVisibility() } }
     /// Where the page's main area starts: the left buttons sit at its left edge, so a sidebar
     /// that the page docks on the left in a wide window does not cover them.
     var leadingInset: CGFloat = 0 {
@@ -95,12 +97,12 @@ final class HeaderButtons: NSView {
     }
 
     private func updateVisibility() {
-        leadingButtons.isHidden = !location.isChatGPT || !isLeadingAllowed
+        leadingButtons.isHidden = isPageError || !location.isChatGPT || !isLeadingAllowed
         sidebar.isHidden = !hasSidebarToggle
-        expand.isHidden = !isChatPage
-        temporaryChat.isHidden = !isChatPage || location.isConversation
-        newChat.isHidden = !isChatPage || !location.isConversation
-        trailingButtons.isHidden = !location.isChatGPT || !isAllowed
+        expand.isHidden = isPageError || !isChatPage
+        temporaryChat.isHidden = isPageError || !isChatPage || location.isConversation
+        newChat.isHidden = isPageError || !isChatPage || !location.isConversation
+        trailingButtons.isHidden = !isPageError && (!location.isChatGPT || !isAllowed)
     }
 
     private static func symbol(_ name: String) -> NSImage {

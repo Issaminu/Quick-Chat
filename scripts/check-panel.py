@@ -41,7 +41,7 @@ enum Check {
     <header data-app-shell-titlebar><div data-app-shell-header-slot="start"><div data-app-shell-header-slot-content>
     <div><button aria-controls="sidebar" id="sidebar">Sidebar</button></div><div><button id="new-chat">New</button></div></div></div>
     <div data-app-shell-main-titlebar><button id="temporary" aria-label="Temporary chat">Temporary</button></div></header>
-    <article id="previous-conversation">Previous conversation</article>
+    <div data-app-action-timeline-scroll><article id="previous-conversation">Previous conversation</article></div>
     <form data-chatgpt-composer><div id="draft" contenteditable="true">Draft</div></form></main></div>
     <a href="/" id="home">Home</a>
     <script>
@@ -74,6 +74,7 @@ enum Check {
         let buttons=background.subviews.compactMap{$0 as? HeaderButtons}.first!
         let loading=background.subviews.compactMap{$0 as? LoadingView}.first!
         let cover=background.subviews.compactMap{$0 as? ResizeCover}.first!
+        let errorView=background.subviews.compactMap{$0 as? PageErrorView}.first!
         let screen=NSScreen.screens.first{$0.frame.intersects(panel.frame)}!
         check(abs(panel.frame.minX-(screen.visibleFrame.midX-panel.frame.width/2))<1 && abs(panel.frame.minY-(screen.visibleFrame.minY+32))<1,"fresh panel opens bottom-center")
         check(panel.frame.size==NSSize(width:440,height:540),"default dimensions match the reference popup")
@@ -266,10 +267,10 @@ enum Check {
         while opacity() != 1 && Date().timeIntervalSince(backStarted) < 0.1 { try? await Task.sleep(for:.milliseconds(2)) }
         check(midFade > 0 && midFade < 1 && opacity() == 1,"the pointer stops a hide fade and shows the title bar at once",[midFade,opacity()])
 
-        let materials=[background, loading, cover].compactMap{$0 as? PanelMaterialView}
+        let materials=[background, loading, cover, errorView].compactMap{$0 as? PanelMaterialView}
         _=await js(web,"document.documentElement.style.colorScheme='light'")
         await wait { materials.allSatisfy(\.isLight) }
-        check(materials.count==3 && materials.allSatisfy(\.isLight),"a light page gets the light material, also for the loading view and the cover")
+        check(materials.count==4 && materials.allSatisfy(\.isLight),"a light page gets the light material, also for the loading view, the cover and the error")
         _=await js(web,"document.documentElement.style.colorScheme='dark'")
         await wait { !materials.contains(where: \.isLight) }
         check(!materials.contains(where: \.isLight),"a dark page gets the dark material again")
@@ -332,6 +333,37 @@ enum Check {
         check(!panel.isLarge && !buttons.expand.showsOtherImage,"a narrow panel shows Expand again")
         panel.setFrame(frame,display:true)
         controller.setPointerInside(true)
+
+        // When the panel cannot show the chat (safe mode), an error covers the page.
+        check(errorView.isHidden && controller.pageStyleOffReason == nil,"the fixture page does not start safe mode (its checks ran 1.5 and 5 seconds after load)",controller.pageStyleOffReason as Any)
+        _=await js(web,"webkit.messageHandlers.quickChat.postMessage({type:'safeMode',reason:'missing title bar'})")
+        await wait { !errorView.isHidden }
+        check(!errorView.isHidden && errorView.detail.stringValue.contains("missing title bar"),"safe mode shows the error with what the page style found",errorView.detail.stringValue)
+        check(visible(buttons)==["close"],"on the error, only Close shows",visible(buttons))
+        check(panel.firstResponder === errorView,"the error has the keyboard, so Esc and Return reach it",[String(describing:panel.firstResponder),panel.isKeyWindow])
+        let report=errorView.onReport
+        var reports=0
+        errorView.onReport={ reports += 1 }
+        let returnKey=NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:panel.windowNumber,context:nil,characters:"\r",charactersIgnoringModifiers:"\r",isARepeat:false,keyCode:36)!
+        panel.sendEvent(returnKey)
+        errorView.report.performClick(nil)
+        errorView.onReport=report
+        check(reports==2 && errorView.report.title=="Report Issue" && errorView.retry.title=="Try Again","the error has Report Issue (also Return) and Try Again",reports)
+        let issue=URLComponents(url:QuickChatController.issueURL(reason:"missing title bar",location:QuickChatLocation(URL(string:"https://chatgpt.com/c/abc123?temporary-chat=true"))),resolvingAgainstBaseURL:false)!
+        let issueBody=issue.queryItems?.first{$0.name=="body"}?.value ?? ""
+        check(issue.host=="github.com" && issue.path=="/Issaminu/Quick-Chat/issues/new" && issue.queryItems?.first{$0.name=="title"}?.value=="ChatGPT changed its page: missing title bar","Report Issue opens a new issue in the repository, with the reason in its title",issue.string ?? "")
+        check(issueBody.contains("missing title bar") && issueBody.contains("a temporary conversation") && issueBody.contains("macOS") && !issueBody.contains("abc123"),"the issue says what was found, the kind of page and the versions, without the page address",issueBody)
+        panel.cancelOperation(nil)
+        check(!panel.isVisible,"Esc on the error hides the panel")
+        controller.show()
+        check(!errorView.isHidden && panel.firstResponder === errorView,"the error stays after the panel shows again")
+        // The navigation spy (the web view's delegate since the button checks) stops the load.
+        let requestsBefore=spy.requests
+        errorView.retry.performClick(nil)
+        await wait { spy.requests > requestsBefore }
+        check(spy.requests == requestsBefore+1,"Try Again loads the page again",spy.requests-requestsBefore)
+        controller.webView(web,didCommit:nil) // the new page
+        check(errorView.isHidden && controller.pageStyleOffReason == nil && panel.firstResponder === web && visible(buttons).contains("new") && visible(buttons).contains("expand"),"a new page removes the error and gives the keyboard back to the page",visible(buttons))
 
         buttons.close.performClick(nil)
         check(!panel.isVisible,"Close hides the panel")

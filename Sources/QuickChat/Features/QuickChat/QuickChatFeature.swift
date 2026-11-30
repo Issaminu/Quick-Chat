@@ -9,9 +9,9 @@ import AppKit
 final class QuickChatFeature: Feature {
     let id = "miniChat" // pre-rename id; persisted, keep
     var title: String { "Quick Chat" }
-    /// Shown in the menu while the panel shows ChatGPT without its style (safe mode).
+    /// Shown in the menu while the panel cannot show the chat (safe mode).
     var statusText: String? {
-        isEnabled && chat.pageStyleOffReason != nil ? "ChatGPT changed its page: shown without the panel style" : nil
+        isEnabled && chat.pageStyleOffReason != nil ? "ChatGPT changed its page: Quick Chat can't show it" : nil
     }
     private(set) var isEnabled = false
 

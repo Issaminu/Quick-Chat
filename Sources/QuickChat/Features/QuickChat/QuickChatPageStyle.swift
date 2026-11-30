@@ -5,7 +5,8 @@ import Foundation
 /// The style keys only on ChatGPT's semantic attributes (`data-app-shell-*`, `data-composer-*`,
 /// `data-thread-*`) and design tokens (`--composer-*`), never on text or generated class names.
 /// CSS applies to every re-render without scripts that tag elements. If ChatGPT renames a hook,
-/// that part of the page falls back to ChatGPT's own look; it does not break the page.
+/// that part of the style stops. If the panel then cannot show the chat (safe mode, in `script`),
+/// it shows an error instead of the page.
 enum QuickChatPageStyle {
     static let windowCornerRadius = 20
     static let composerInset = 8
@@ -432,11 +433,14 @@ enum QuickChatPageStyle {
             const root = document.documentElement;
 
             // Safe mode. ChatGPT changes its page from time to time, and this style keys on the
-            // page's structure. If the style hides the composer, or most of a conversation's text,
-            // it turns itself off for this page: the page then shows ChatGPT's own look, which
-            // still works, and the panel shows none of its own buttons over it. The test turns the
-            // style off and on again in one task, so nothing is drawn in between. It runs a moment
-            // after the page loads and after each move to another page.
+            // page's structure. The panel cannot show its chat on a chat page when the style hides
+            // the composer or most of a conversation's text, or when a part that the style needs
+            // is gone. Then the style turns itself off for this page, and the panel covers the
+            // page with an error and a button to report the change. The test turns the style off
+            // and on again in one task, so nothing is drawn in between. It runs a moment after the
+            // page loads and after each move to another page. A missing part counts only from the
+            // second run, and only when it is still missing 2 seconds later on the same page, so
+            // a page that is slow to render, or a page change, does not count.
             let safeMode = null;
             const editorShows = () => [...document.querySelectorAll('form [contenteditable="true"], form textarea')]
                 .some(e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && e.getBoundingClientRect().width > 8);
@@ -450,10 +454,31 @@ enum QuickChatPageStyle {
                 if (plain.text > 200 && styled.text < plain.text / 2) return "messages";
                 return null;
             };
-            const checkSafety = () => {
+            // The parts of a chat page (the empty chat or a conversation) that the style needs.
+            const neededParts = () => {
+                const conversation = /^\/(g\/[^/]+\/)?c\/[^/]+/.test(location.pathname);
+                if (location.pathname !== "/" && !conversation) return [];
+                return [["title bar", "header[data-app-shell-titlebar]"], ["composer", "form[data-chatgpt-composer]"],
+                        ["page surface", "main[data-app-shell-main-surface]"],
+                        ...(conversation ? [["message list", "[data-app-action-timeline-scroll]"]] : [])];
+            };
+            const missing = () => {
+                // A chat page has a text field; other pages (settings, sign-in) need none of these parts.
+                const field = [...document.querySelectorAll('[contenteditable="true"], textarea')]
+                    .some(e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && e.getBoundingClientRect().width > 8);
+                if (!field) return null;
+                const gone = neededParts().filter(([, selector]) => !document.querySelector(selector)).map(([name]) => name);
+                return gone.length ? `missing ${gone.join(", ")}` : null;
+            };
+            const checkSafety = final => {
                 if (safeMode || document.readyState !== "complete") return;
                 const reason = harm();
-                if (!reason) return;
+                if (reason) return enterSafeMode(reason);
+                const gone = final ? missing() : null;
+                const page = location.href;
+                if (gone) setTimeout(() => { if (!safeMode && location.href === page && missing() === gone) enterSafeMode(gone); }, 2000);
+            };
+            const enterSafeMode = reason => {
                 safeMode = reason;
                 style.disabled = true;
                 root.dataset.quickChatSafeMode = reason;
@@ -464,7 +489,8 @@ enum QuickChatPageStyle {
             const checkSafetySoon = () => {
                 if (location.href === checkedPage) return;
                 checkedPage = location.href;
-                for (const delay of [1500, 5000]) setTimeout(checkSafety, delay);
+                setTimeout(() => checkSafety(false), 1500);
+                setTimeout(() => checkSafety(true), 5000);
             };
             window.addEventListener("keydown", event => { if (event.key === "Tab") root.dataset.quickChatKeyboard = ""; }, true);
             window.addEventListener("pointerdown", () => { delete root.dataset.quickChatKeyboard; }, true);
@@ -592,7 +618,7 @@ enum QuickChatPageStyle {
                 for (const element of document.querySelectorAll(thinScrollBars)) keepThinScrollBar(element);
                 // Until the page's own style loads, it has no color scheme; the panel then keeps its theme.
                 const scheme = getComputedStyle(document.documentElement).colorScheme;
-                // In safe mode the page shows its own title bar, without the panel's buttons.
+                // In safe mode the panel's error covers the page; the page has none of the panel's buttons.
                 const titleBar = !safeMode && !!document.querySelector("header[data-app-shell-titlebar]");
                 if (document.readyState === "complete") checkSafetySoon();
                 // In a wide window the page docks its sidebar (or its row of icons) on the left;

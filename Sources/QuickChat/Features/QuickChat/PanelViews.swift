@@ -91,6 +91,84 @@ final class LoadingView: PanelMaterialView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+/// Covers the page when the panel cannot show its chat (ChatGPT changed its page, see safe mode
+/// in `QuickChatPageStyle.script`). It has a button to report the change and a button to load
+/// the page again. A drag on it moves the panel.
+final class PageErrorView: PanelMaterialView {
+    var onReport: (() -> Void)?
+    var onRetry: (() -> Void)?
+    let report = NSButton(title: "Report Issue", target: nil, action: nil)
+    let retry = NSButton(title: "Try Again", target: nil, action: nil)
+    let detail = NSTextField(wrappingLabelWithString: "")
+
+    override init() {
+        super.init()
+        isHidden = true
+        let icon = NSImageView(image: NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)!)
+        icon.symbolConfiguration = .init(pointSize: 28, weight: .regular)
+        icon.contentTintColor = .secondaryLabelColor
+        let title = NSTextField(labelWithString: "Quick Chat can't show ChatGPT")
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        title.alignment = .center
+        detail.font = .systemFont(ofSize: 13)
+        detail.textColor = .secondaryLabelColor
+        detail.alignment = .center
+        report.target = self
+        report.action = #selector(reportPressed)
+        report.keyEquivalent = "\r"
+        report.bezelStyle = .push
+        retry.target = self
+        retry.action = #selector(retryPressed)
+        retry.bezelStyle = .push
+        let buttons = NSStackView(views: [retry, report])
+        buttons.spacing = 8
+        let stack = NSStackView(views: [icon, title, detail, buttons])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 10
+        stack.setCustomSpacing(18, after: detail)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 32),
+            detail.widthAnchor.constraint(lessThanOrEqualToConstant: 320),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// `reason`: what the page style found (for example "composer" or "missing title bar").
+    func show(reason: String) {
+        detail.stringValue = "ChatGPT changed its page, and the panel can't show the chat (\(Self.describe(reason))). "
+            + "Report it so that Quick Chat can be updated."
+        isHidden = false
+    }
+
+    func hide() { isHidden = true }
+
+    static func describe(_ reason: String) -> String {
+        switch reason {
+        case "composer": "the style hid the text field"
+        case "messages": "the style hid the messages"
+        default: reason
+        }
+    }
+
+    @objc private func reportPressed() { onReport?() }
+    @objc private func retryPressed() { onRetry?() }
+
+    override var acceptsFirstResponder: Bool { true }
+    /// Return reports the change (Esc goes on to the panel, which hides).
+    override func keyDown(with event: NSEvent) {
+        if [36, 76].contains(event.keyCode) { onReport?() } else { super.keyDown(with: event) }
+    }
+    override func mouseDown(with event: NSEvent) { (window as? QuickChatPanel)?.trackDrag() }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 /// The panel's material over the page while the panel changes its size. It takes no clicks.
 final class ResizeCover: PanelMaterialView {
     override init() {

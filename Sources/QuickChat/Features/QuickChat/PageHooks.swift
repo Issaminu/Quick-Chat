@@ -4,10 +4,10 @@ import Foundation
 /// controls, shortcuts and storage that the page style (`QuickChatPageStyle`) and the panel use.
 ///
 /// ChatGPT can change any of them without notice. Three things guard against that:
-/// - The page style keys only on these hooks. A renamed hook makes its part of the style stop,
-///   and the page shows ChatGPT's own look there.
+/// - The page style keys only on these hooks. A renamed hook makes its part of the style stop.
 /// - Safe mode (in `QuickChatPageStyle.script`): if the style hides the composer or the messages,
-///   it turns itself off for that page.
+///   or a part that it needs is gone, the panel shows an error with a button to report the
+///   change, instead of the page.
 /// - The daily page check (`scripts/check-page-hooks.swift`, run by
 ///   `.github/workflows/page-check.yml`) runs each `check` on the live site with a test account.
 ///   It opens a GitHub issue that lists each broken hook with `usedFor` and `ifBroken`.
@@ -63,7 +63,7 @@ enum PageHooks {
         Hook(id: "main-surface", pages: [.home, .conversation],
              check: #"has("main[data-app-shell-main-surface]")"#,
              usedFor: "The transparent page background, and finding the wide layout.",
-             ifBroken: "The page background is opaque; a wide panel does not show Shrink."),
+             ifBroken: "The panel shows its error, \"Quick Chat can't show ChatGPT\", instead of the chat."),
         Hook(id: "wide-frame", pages: [.wide],
              check: #"exists("[data-app-shell-frame]") && exists("[data-app-shell-workspace]")"#,
              usedFor: "The transparent background of the wide layout.",
@@ -75,7 +75,7 @@ enum PageHooks {
         Hook(id: "title-bar", pages: [.home, .conversation],
              check: #"has("header[data-app-shell-titlebar]")"#,
              usedFor: "The page's title bar: hidden under the panel's buttons, and faded with them.",
-             ifBroken: "The panel's buttons are gone, and the page's own title bar shows."),
+             ifBroken: "The panel shows its error, \"Quick Chat can't show ChatGPT\", instead of the chat."),
         Hook(id: "title-bar-start-slot", pages: [.home, .conversation],
              check: #"exists('header[data-app-shell-titlebar] [data-app-shell-header-slot="start"] button[aria-controls]')"#,
              usedFor: "Keeping only the sidebar button in the page's title bar, and New Chat.",
@@ -111,7 +111,7 @@ enum PageHooks {
         Hook(id: "composer", pages: [.home, .conversation],
              check: #"has("form[data-chatgpt-composer]")"#,
              usedFor: "The composer's look, the panel's buttons, and focusing the composer.",
-             ifBroken: "The composer has ChatGPT's own look, and the panel shows no buttons."),
+             ifBroken: "The panel shows its error, \"Quick Chat can't show ChatGPT\", instead of the chat."),
         Hook(id: "composer-usable", pages: [.home, .conversation],
              check: #"(() => { const editor = rendered('form[data-chatgpt-composer] [contenteditable="true"]'); if (!shows(editor)) return false; const r = editor.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + Math.min(20, r.width / 2), r.top + r.height / 2); return !!hit && !!hit.closest("form[data-chatgpt-composer]"); })()"#,
              usedFor: "You can see and type in the composer.",
@@ -149,7 +149,7 @@ enum PageHooks {
         Hook(id: "message-list", pages: [.conversation],
              check: #"has("[data-app-action-timeline-scroll]")"#,
              usedFor: "The message list: its mask under the title bar, its thin scroll bar, text selection, 14-point text, and its end at the composer.",
-             ifBroken: "Messages show behind the title bar or the composer, the scroll bar is wide, or message text cannot be selected."),
+             ifBroken: "The panel shows its error, \"Quick Chat can't show ChatGPT\", instead of the chat."),
         Hook(id: "messages-show", pages: [.conversation],
              check: #"shows(rendered("[data-user-message-bubble]")) && shows(rendered("[data-dil-response]"))"#,
              usedFor: "You can see the messages and the answers.",
@@ -232,8 +232,8 @@ enum PageHooks {
         // The guard itself
         Hook(id: "safe-mode-off", pages: [.home, .conversation, .wide],
              check: #"!document.documentElement.hasAttribute("data-quick-chat-safe-mode")"#,
-             usedFor: "The page style stays on (safe mode turns it off when it hides the composer or the messages).",
-             ifBroken: "The panel shows ChatGPT without its style and without its own buttons."),
+             usedFor: "The panel shows the chat (safe mode shows an error instead when the style hides the composer or the messages, or a part that it needs is gone).",
+             ifBroken: "The panel shows the error \"Quick Chat can't show ChatGPT\" instead of the chat."),
     ]
 
     /// The checks of `page` as one async function body that returns `{ id: true/false }`. A check
