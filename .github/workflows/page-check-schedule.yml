@@ -3,6 +3,11 @@ name: Page check schedule
 # Starts the daily page check (page-check.yml). The workflow token starts it, so GitHub counts
 # the run as started by github-actions and sends nobody a failure email about it. The page
 # check reports its problems as GitHub issues (scripts/report-page-check.sh) instead.
+#
+# GitHub starts no other workflows from such a run, so restart-no-runner.yml does not see it.
+# This workflow waits for the run instead, and starts it again when GitHub had no macOS runner
+# for it, up to 3 tries in total. This workflow never fails, because a failed scheduled run
+# sends an email.
 
 on:
   schedule:
@@ -10,15 +15,44 @@ on:
   workflow_dispatch: # to test the start
 
 permissions:
-  actions: write # start the page check
+  actions: write # start the page check, and start it again
+  checks: read # read why its job failed
 
 jobs:
   start:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 150 # 3 tries of up to 15 minutes in the queue and 20 minutes of check
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - name: Start the page check
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh workflow run page-check.yml --ref main -f report=true
+      - name: Start the page check, and start it again when it has no runner
+        run: |
+          set +e
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          gh workflow run page-check.yml --ref main -f report=true || { echo "::warning::Could not start the page check."; exit 0; }
+          run=""
+          for _ in $(seq 30); do
+            sleep 10
+            run=$(gh run list --workflow page-check.yml --event workflow_dispatch --created ">=$since" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            [ -n "$run" ] && break
+          done
+          [ -n "$run" ] || { echo "::warning::The page check run did not show."; exit 0; }
+          echo "Page check run: $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run"
+          for attempt in 1 2 3; do
+            until [ "$(gh run view "$run" --json status --jq .status)" = completed ]; do sleep 60; done
+            no_runner=false
+            for job in $(gh api "repos/$GH_REPO/actions/runs/$run/attempts/$attempt/jobs" --jq '.jobs[].id'); do
+              gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message' | grep -q "was not acquired by Runner" && no_runner=true
+            done
+            if [ "$no_runner" != true ]; then
+              echo "The page check ran (try $attempt): $(gh run view "$run" --json conclusion --jq .conclusion)."
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "No runner for try $attempt; starting the page check again."
+              gh run rerun "$run"
+              sleep 30
+            fi
+          done
+          echo "::warning::GitHub had no macOS runner for the page check in 3 tries."
