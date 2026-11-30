@@ -438,9 +438,9 @@ enum QuickChatPageStyle {
             // is gone. Then the style turns itself off for this page, and the panel covers the
             // page with an error and a button to report the change. The test turns the style off
             // and on again in one task, so nothing is drawn in between. It runs a moment after the
-            // page loads and after each move to another page. A missing part counts only from the
-            // second run, and only when it is still missing 2 seconds later on the same page, so
-            // a page that is slow to render, or a page change, does not count.
+            // page loads and after each move to another page. A page that is still loading can
+            // look broken for a moment, so a problem counts only when it is still there 2 seconds
+            // later on the same page. A missing part counts only from the second run.
             let safeMode = null;
             const editorShows = () => [...document.querySelectorAll('form [contenteditable="true"], form textarea')]
                 .some(e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && e.getBoundingClientRect().width > 8);
@@ -472,11 +472,14 @@ enum QuickChatPageStyle {
             };
             const checkSafety = final => {
                 if (safeMode || document.readyState !== "complete") return;
-                const reason = harm();
-                if (reason) return enterSafeMode(reason);
-                const gone = final ? missing() : null;
+                const problem = () => harm() ?? (final ? missing() : null);
+                if (!problem()) return;
                 const page = location.href;
-                if (gone) setTimeout(() => { if (!safeMode && location.href === page && missing() === gone) enterSafeMode(gone); }, 2000);
+                setTimeout(() => {
+                    if (safeMode || location.href !== page) return;
+                    const reason = problem();
+                    if (reason) enterSafeMode(reason);
+                }, 2000);
             };
             const enterSafeMode = reason => {
                 safeMode = reason;

@@ -478,8 +478,9 @@ enum PageStyleCheck {
         print("\(fadesOut ? "PASS" : "FAIL") pointer outside the panel again: the title bar fades out")
         if !fadesOut { failures += 1 }
         try await Task.sleep(for: .milliseconds(300))
-        // The normal page did not start safe mode (its checks ran 1.5 and 5 seconds after load).
-        try await Task.sleep(for: .seconds(1))
+        // The normal page did not start safe mode (its checks ran 1.5 and 5 seconds after load,
+        // and a problem is confirmed 2 seconds later).
+        try await Task.sleep(for: .seconds(3))
         let styleOn = try await web.evaluateJavaScript("!document.documentElement.hasAttribute('data-quick-chat-safe-mode') && document.adoptedStyleSheets.some(s => !s.disabled && [...s.cssRules].some(r => r.name === '--quick-chat-title-bar-shown'))") as? Bool == true
         print("\(styleOn ? "PASS" : "FAIL") safe mode: the style stays on for a page that it does not harm")
         if !styleOn { failures += 1 }
@@ -498,7 +499,23 @@ enum PageStyleCheck {
             <form data-chatgpt-composer><div data-composer-body><div contenteditable="true">Draft</div></div></form></div></div>
             </main></div></body></html>
             """, baseURL: URL(string: "https://chatgpt.com/"))
-        try await Task.sleep(for: .seconds(3))
+        // A page that the style breaks for a moment only (while it loads): 2.5 seconds after it
+        // loads, it moves its composer into the right place. Safe mode must stay off.
+        let brief = WKWebView(frame: NSRect(x: 0, y: 0, width: 440, height: 540), configuration: configuration)
+        let briefWindow = NSWindow(contentRect: brief.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        briefWindow.contentView = brief
+        briefWindow.orderFront(nil)
+        brief.loadHTMLString("""
+            <!doctype html><html><body><div data-app-shell-active-page="true"><main data-app-shell-main-surface>
+            <header data-app-shell-titlebar></header>
+            <div role="main"><div><div data-home-feed-composer></div>
+            <form data-chatgpt-composer><div data-composer-body><div contenteditable="true">Draft</div></div></form></div></div>
+            </main></div>
+            <script>addEventListener("load", () => setTimeout(() => document.querySelector("[data-home-feed-composer]").append(document.querySelector("form")), 2500));</script>
+            </body></html>
+            """, baseURL: URL(string: "https://chatgpt.com/"))
+        // The first check runs 1.5 seconds after load; it confirms a problem 2 seconds later.
+        try await Task.sleep(for: .seconds(5))
         let safe = try await changed.evaluateJavaScript("""
             (() => {
                 const editor = document.querySelector('[contenteditable="true"]');
@@ -510,6 +527,11 @@ enum PageStyleCheck {
         print("\(safe ? "PASS" : "FAIL") safe mode: the style turns itself off when it hides the composer")
         if !safe { failures += 1 }
         changedWindow.orderOut(nil)
+        let briefState = try await brief.evaluateJavaScript("[document.documentElement.dataset.quickChatSafeMode ?? '', document.querySelector('[contenteditable]').checkVisibility({ opacityProperty: true, visibilityProperty: true })]") as? [Any] ?? []
+        let briefOK = briefState.first as? String == "" && briefState.last as? Bool == true
+        print("\(briefOK ? "PASS" : "FAIL") safe mode: a composer that is hidden for a moment only (while the page loads) does not start it \(briefOK ? "" : "(\(briefState))")")
+        if !briefOK { failures += 1 }
+        briefWindow.orderOut(nil)
 
         // Safe mode: a chat page without a part that the style needs (here the title bar) starts
         // safe mode 5 + 2 seconds after it loads. A page that is not a chat page does not.

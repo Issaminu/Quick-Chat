@@ -163,7 +163,7 @@ Quick Chat changes how chatgpt.com looks inside the panel. It changes only the l
 
 The style uses only ChatGPT's own semantic attributes (`data-app-shell-*`, `data-composer-*`, `data-thread-*`) and design tokens, never text or generated class names. When ChatGPT changes its page, a part of the style that loses its hook stops working. Three more guards find these changes:
 
-- **Safe mode.** A moment after a page loads, the page script checks if the style hides the composer or most of a conversation's text. On the empty chat and in a conversation, it also checks that the parts the style needs are there: the title bar, the composer, the page surface and the message list. A missing part counts only when it is still missing 2 seconds later. If a check fails, the panel does not show the page. It shows an error, **Quick Chat can't show ChatGPT**, with two buttons:
+- **Safe mode.** A moment after a page loads, the page script checks if the style hides the composer or most of a conversation's text. On the empty chat and in a conversation, it also checks that the parts the style needs are there: the title bar, the composer, the page surface and the message list. A page that is still loading can look broken for a moment, so a problem counts only when it is still there 2 seconds later. If a check fails, the panel does not show the page. It shows an error, **Quick Chat can't show ChatGPT**, with two buttons:
   - **Report Issue** (or Return) opens a new issue in this repository. The issue tells what the check found, the kind of page, and the Quick Chat and macOS versions. It does not include the page address or any chat text.
   - **Try Again** loads the page again.
 

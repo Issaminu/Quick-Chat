@@ -335,7 +335,7 @@ enum Check {
         controller.setPointerInside(true)
 
         // When the panel cannot show the chat (safe mode), an error covers the page.
-        check(errorView.isHidden && controller.pageStyleOffReason == nil,"the fixture page does not start safe mode (its checks ran 1.5 and 5 seconds after load)",controller.pageStyleOffReason as Any)
+        check(errorView.isHidden && controller.pageStyleOffReason == nil,"the fixture page does not start safe mode (its checks ran 1.5 and 5 seconds after load, each confirmed 2 seconds later)",controller.pageStyleOffReason as Any)
         _=await js(web,"webkit.messageHandlers.quickChat.postMessage({type:'safeMode',reason:'missing title bar'})")
         await wait { !errorView.isHidden }
         check(!errorView.isHidden && errorView.detail.stringValue.contains("missing title bar"),"safe mode shows the error with what the page style found",errorView.detail.stringValue)

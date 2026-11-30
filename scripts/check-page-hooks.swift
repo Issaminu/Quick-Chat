@@ -323,8 +323,8 @@ enum PageHookCheck {
     enum Loaded: Equatable { case ready, notReady, signedOut, blocked(String) }
 
     /// Loads `address` and waits until the page reports a ready chat page (at most 45 seconds),
-    /// then 6 seconds more: the page style's safe mode checks the page 1.5 and 5 seconds after it
-    /// loads.
+    /// then 8 seconds more: the page style's safe mode checks the page 1.5 and 5 seconds after it
+    /// loads, and it confirms a problem 2 seconds later.
     static func load(_ address: String, in web: WKWebView, messages: PageMessages, chatPage: Bool) async -> Loaded {
         messages.state = [:]
         messages.safeMode = nil
@@ -338,7 +338,7 @@ enum PageHookCheck {
             try? await Task.sleep(for: .milliseconds(250))
         }
         if let blocked = await blockedNote(web, status: messages.status) { return .blocked(blocked) }
-        try? await Task.sleep(for: .seconds(6))
+        try? await Task.sleep(for: .seconds(8))
         if await signedOut(web) { return .signedOut }
         return messages.state["ready"] as? Bool == true ? .ready : .notReady
     }
