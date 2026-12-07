@@ -14,6 +14,10 @@ a='\n        webView.load(URLRequest(url: Self.chatURL))\n'
 assert s.count(a)==1
 s=s.replace(a,'\n        webView.loadHTMLString(Check.fixture, baseURL: URL(string:"https://chatgpt.com/c/previous")!)\n')
 s=s.replace('config.websiteDataStore = .default()','config.websiteDataStore = .nonPersistent()')
+# The check sets a short start-over delay and the time of the last hide.
+a='private static let startOverAfter: TimeInterval = 10 * 60'
+assert s.count(a)==1
+s=s.replace(a,'static var startOverAfter: TimeInterval = 10 * 60').replace('private var hiddenAt: Date?','var hiddenAt: Date?')
 (root/'QuickChatController.swift').write_text(s)
 (root/'main.swift').write_text(r'''
 import AppKit
@@ -418,6 +422,32 @@ enum Check {
         restored.hide(restoreFocus:false)
         restored.show()
         check(restoredPanel.frame.origin==moved,"later shows keep the position the panel had","\(restoredPanel.frame) expected \(moved) on \(mouseScreen.visibleFrame)")
+
+        // After a long hide, the panel starts over, as the companion window does.
+        let restoredWeb=(restoredPanel.contentView as! NSVisualEffectView).subviews.compactMap{$0 as? WKWebView}.first!
+        await wait { (await js(restoredWeb,"!!document.querySelector('#previous-conversation')")) as? Bool == true }
+        QuickChatController.startOverAfter=1
+        restored.hide(restoreFocus:false)
+        await wait { (await js(restoredWeb,"clicks.newChat")) as? Int == 1 }
+        let newChats=(await js(restoredWeb,"clicks.newChat")) as? Int
+        let cleared=(await js(restoredWeb,"!document.querySelector('#previous-conversation')")) as? Bool
+        check(!restoredPanel.isVisible && newChats == 1 && cleared == true,"a long hide starts a new chat while the panel is hidden",newChats as Any)
+        QuickChatController.startOverAfter=600
+        restored.show()
+        check((await js(restoredWeb,"clicks.newChat")) as? Int == 1 && restoredPanel.frame.origin==moved,"a short hide keeps the chat and the position",restoredPanel.frame)
+        // The timer does not run (for example during sleep): the show starts over.
+        _=await js(restoredWeb,"document.querySelector('[data-app-action-timeline-scroll]').innerHTML='<article id=\"previous-conversation\">Previous conversation</article>'")
+        restored.hide(restoreFocus:false)
+        restored.hiddenAt = .now.addingTimeInterval(-601)
+        restored.show()
+        await wait { (await js(restoredWeb,"clicks.newChat")) as? Int == 2 }
+        check((await js(restoredWeb,"clicks.newChat")) as? Int == 2 && restoredPanel.frame.origin==expected,"the show after a long hide starts a new chat at the default position",restoredPanel.frame)
+        restoredPanel.toggleMaximize()
+        let maximized=restoredPanel.frame
+        restored.hide(restoreFocus:false)
+        restored.hiddenAt = .now.addingTimeInterval(-601)
+        restored.show()
+        check(restoredPanel.isMaximized && restoredPanel.frame==maximized,"a maximized panel stays maximized after a long hide",restoredPanel.frame)
         restored.tearDown()
         print("\(failures) failed checks")
         fflush(nil)

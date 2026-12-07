@@ -24,6 +24,9 @@ final class QuickChatController: NSObject {
     /// sign-in page), the panel goes back to the chat when it shows. A shorter hide keeps a
     /// sign-in in progress, for example while you copy a code from another app.
     private static let returnToChatAfter: TimeInterval = 5 * 60
+    /// Hidden longer than this, the panel starts again, as ChatGPT Classic's companion window
+    /// does: a new chat, at the default position.
+    private static let startOverAfter: TimeInterval = 10 * 60
 
     private let log = Log.make("QuickChat")
     private var panel: QuickChatPanel?
@@ -61,8 +64,11 @@ final class QuickChatController: NSObject {
     private var shownAt: Date?
     private var lostKeyAt: Date?
     private var keepFocusUntil: Date?
-    /// When the panel was last hidden (see `returnToChatAfter`).
+    /// When the panel was last hidden (see `returnToChatAfter` and `startOverAfter`).
     private var hiddenAt: Date?
+    /// Starts a new chat while the panel stays hidden, so the old conversation does not show
+    /// for a moment at the next show.
+    private var startOver: Task<Void, Never>?
     private var workspaceObservers: [NSObjectProtocol] = []
     /// The panel showed since the app started; the first show places it at the default position.
     private var hasShown = false
@@ -121,8 +127,13 @@ final class QuickChatController: NSObject {
                 crashReloads = []
             }
         }
+        // A timer can come late (for example after sleep), so the show also starts over.
+        let startsOver = hiddenAt.map { Date.now.timeIntervalSince($0) > Self.startOverAfter } == true
+        startOver?.cancel()
+        startOver = nil
         hiddenAt = nil
-        if !hasShown {
+        if startsOver { startNewChatIfInConversation() }
+        if !hasShown || (startsOver && !panel.isMaximized) {
             hasShown = true
             placeInitially(panel)
         }
@@ -194,6 +205,12 @@ final class QuickChatController: NSObject {
         keepFocusUntil = nil
         panel.orderOut(nil)
         hiddenAt = .now
+        startOver?.cancel()
+        startOver = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.startOverAfter))
+            guard !Task.isCancelled else { return }
+            self?.startNewChatIfInConversation()
+        }
         if restoreFocus && NSApp.isActive { previousApp?.activate() }
     }
 
@@ -211,6 +228,9 @@ final class QuickChatController: NSObject {
         pointerWatcher = nil
         hideTitleBar?.cancel()
         hideTitleBar = nil
+        startOver?.cancel()
+        startOver = nil
+        hiddenAt = nil
         isTitleBarShown = true
         urlObservation = nil
         systemAppearanceObservation = nil
@@ -424,6 +444,13 @@ final class QuickChatController: NSObject {
                     self.focusComposer()
                 }
             }
+    }
+
+    /// An empty chat stays as it is, with its draft.
+    private func startNewChatIfInConversation() {
+        guard let webView, QuickChatLocation(webView.url).isConversation else { return }
+        log.info("Hidden for \(Int(Self.startOverAfter / 60)) minutes; starting a new chat")
+        newConversation()
     }
 
     /// Opens or closes the page's sidebar with the page's own (hidden) sidebar button. The page
