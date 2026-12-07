@@ -2,15 +2,15 @@ name: Restart without a runner
 
 # GitHub sometimes has no macOS runner for a job: after about 15 minutes in the queue, it cancels
 # the job ("The job was not acquired by Runner of type hosted"), and the run fails without a
-# check. This workflow runs on Linux (which has more runners). It starts such a run of Checks or
-# Page check again, up to 3 tries in total. It does not start a run that failed for another
+# check. This workflow runs on Linux (which has more runners). It starts such a run of Checks,
+# Page check or Release again, up to 3 tries in total. It does not start a run that failed for another
 # reason. It checks out no code, so it is safe also for runs of pull requests from forks.
 # GitHub does not start it for runs that the workflow token started (the daily page check):
 # page-check-schedule.yml starts those again itself.
 
 on:
   workflow_run:
-    workflows: [Checks, Page check]
+    workflows: [Checks, Page check, Release]
     types: [completed]
 
 permissions:
