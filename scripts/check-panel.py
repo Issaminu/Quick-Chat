@@ -14,10 +14,8 @@ a='\n        webView.load(URLRequest(url: Self.chatURL))\n'
 assert s.count(a)==1
 s=s.replace(a,'\n        webView.loadHTMLString(Check.fixture, baseURL: URL(string:"https://chatgpt.com/c/previous")!)\n')
 s=s.replace('config.websiteDataStore = .default()','config.websiteDataStore = .nonPersistent()')
-# The check sets a short start-over delay and the time of the last hide.
-a='private static let startOverAfter: TimeInterval = 10 * 60'
-assert s.count(a)==1
-s=s.replace(a,'static var startOverAfter: TimeInterval = 10 * 60').replace('private var hiddenAt: Date?','var hiddenAt: Date?')
+# The check sets the time of the last hide.
+s=s.replace('private var hiddenAt: Date?','var hiddenAt: Date?')
 (root/'QuickChatController.swift').write_text(s)
 (root/'main.swift').write_text(r'''
 import AppKit
@@ -426,13 +424,14 @@ enum Check {
         // After a long hide, the panel starts over, as the companion window does.
         let restoredWeb=(restoredPanel.contentView as! NSVisualEffectView).subviews.compactMap{$0 as? WKWebView}.first!
         await wait { (await js(restoredWeb,"!!document.querySelector('#previous-conversation')")) as? Bool == true }
-        QuickChatController.startOverAfter=1
+        check(restored.startOverAfter==600,"the reset delay is 10 minutes by default",restored.startOverAfter as Any)
+        restored.startOverAfter=1
         restored.hide(restoreFocus:false)
         await wait { (await js(restoredWeb,"clicks.newChat")) as? Int == 1 }
         let newChats=(await js(restoredWeb,"clicks.newChat")) as? Int
         let cleared=(await js(restoredWeb,"!document.querySelector('#previous-conversation')")) as? Bool
         check(!restoredPanel.isVisible && newChats == 1 && cleared == true,"a long hide starts a new chat while the panel is hidden",newChats as Any)
-        QuickChatController.startOverAfter=600
+        restored.startOverAfter=600
         restored.show()
         check((await js(restoredWeb,"clicks.newChat")) as? Int == 1 && restoredPanel.frame.origin==moved,"a short hide keeps the chat and the position",restoredPanel.frame)
         // The timer does not run (for example during sleep): the show starts over.
@@ -442,12 +441,32 @@ enum Check {
         restored.show()
         await wait { (await js(restoredWeb,"clicks.newChat")) as? Int == 2 }
         check((await js(restoredWeb,"clicks.newChat")) as? Int == 2 && restoredPanel.frame.origin==expected,"the show after a long hide starts a new chat at the default position",restoredPanel.frame)
-        restoredPanel.toggleMaximize()
-        let maximized=restoredPanel.frame
+        // Never: a long hide keeps the chat and the position.
+        restored.startOverAfter=nil
+        restoredPanel.setFrameOrigin(moved)
+        _=await js(restoredWeb,"document.querySelector('[data-app-action-timeline-scroll]').innerHTML='<article id=\"previous-conversation\">Previous conversation</article>'")
         restored.hide(restoreFocus:false)
+        restored.hiddenAt = .now.addingTimeInterval(-7*24*3600)
+        restored.show()
+        try? await Task.sleep(for:.milliseconds(500))
+        check((await js(restoredWeb,"clicks.newChat")) as? Int == 2 && restoredPanel.frame.origin==moved,"with Never, a long hide keeps the chat and the position","\(restoredPanel.frame) \(String(describing:await js(restoredWeb,"clicks.newChat")))")
+        // A shorter delay that is set while the panel is hidden applies at once.
+        restored.hide(restoreFocus:false)
+        restored.hiddenAt = .now.addingTimeInterval(-120)
+        restored.startOverAfter=60
+        await wait { (await js(restoredWeb,"clicks.newChat")) as? Int == 3 }
+        check((await js(restoredWeb,"clicks.newChat")) as? Int == 3 && !restoredPanel.isVisible,"a delay changed while the panel is hidden applies to that hide",(await js(restoredWeb,"clicks.newChat")) as Any)
+        restoredPanel.toggleMaximize() // while hidden, so the frame changes at once
+        let maximized=restoredPanel.frame
+        restored.startOverAfter=600
         restored.hiddenAt = .now.addingTimeInterval(-601)
         restored.show()
         check(restoredPanel.isMaximized && restoredPanel.frame==maximized,"a maximized panel stays maximized after a long hide",restoredPanel.frame)
+        check(ResetDelay.title(minutes:0)=="Never" && ResetDelay.title(minutes:1)=="1 Minute" && ResetDelay.title(minutes:45)=="45 Minutes" && ResetDelay.title(minutes:120)=="2 Hours" && ResetDelay.interval(minutes:0)==nil && ResetDelay.interval(minutes:15)==900,"the delay titles and seconds")
+        ResetDelay.save(7)
+        check(ResetDelay.load()==7,"a custom delay is saved")
+        UserDefaults.standard.set(-5,forKey:"quickChat.resetAfterMinutes")
+        check(ResetDelay.load()==10,"a wrong saved delay goes back to 10 minutes")
         restored.tearDown()
         print("\(failures) failed checks")
         fflush(nil)

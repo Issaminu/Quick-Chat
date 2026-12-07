@@ -63,10 +63,63 @@ final class QuickChatFeature: Feature {
         guard isEnabled else { return [] }
         var items: [NSMenuItem] = [
             ActionMenuItem("Change Shortcut… (\(shortcut.displayString))") { [weak self] in self?.editShortcut() },
+            resetDelayMenuItem(),
             ActionMenuItem("Sign Out of Quick Chat") { [weak self] in self?.chat.signOut() },
         ]
         if takesMiniShortcut, let restart = showMini.restartMenuItem() { items.insert(restart, at: 0) }
         return items
+    }
+
+    /// "Reset After Closing": a submenu with the delays, Never and Custom….
+    private func resetDelayMenuItem() -> NSMenuItem {
+        let minutes = ResetDelay.load()
+        var choices = ResetDelay.choices
+        if !choices.contains(minutes) {
+            choices.insert(minutes, at: choices.firstIndex { $0 == 0 || $0 > minutes } ?? choices.endIndex)
+        }
+        let submenu = NSMenu()
+        for choice in choices {
+            let item = ActionMenuItem(ResetDelay.title(minutes: choice)) { [weak self] in self?.setResetDelay(minutes: choice) }
+            item.state = choice == minutes ? .on : .off
+            submenu.addItem(item)
+        }
+        submenu.addItem(.separator())
+        submenu.addItem(ActionMenuItem("Custom…") { [weak self] in self?.editResetDelay() })
+        let item = NSMenuItem(title: "Reset After Closing: \(ResetDelay.title(minutes: minutes))", action: nil, keyEquivalent: "")
+        item.submenu = submenu
+        return item
+    }
+
+    private func setResetDelay(minutes: Int) {
+        ResetDelay.save(minutes)
+        chat.startOverAfter = ResetDelay.interval(minutes: minutes)
+        log.info("Reset after closing: \(ResetDelay.title(minutes: minutes), privacy: .public)")
+    }
+
+    /// Asks for a number of minutes, until the value is correct or the user cancels.
+    private func editResetDelay() {
+        NSApp.activate()
+        var text = String(ResetDelay.load())
+        var problem = ""
+        while true {
+            let alert = NSAlert()
+            alert.messageText = "Reset After Closing"
+            alert.informativeText = problem + "When the panel stays closed for this number of minutes, it shows a new chat "
+                + "at the bottom center of the screen. Type 0 to never reset."
+            let field = NSTextField(string: text)
+            field.frame = NSRect(x: 0, y: 0, width: 220, height: 24)
+            field.placeholderString = "Minutes"
+            alert.accessoryView = field
+            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: "Cancel")
+            alert.window.initialFirstResponder = field
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            text = field.stringValue.trimmingCharacters(in: .whitespaces)
+            if let minutes = Int(text), (0...ResetDelay.maximumMinutes).contains(minutes) {
+                return setResetDelay(minutes: minutes)
+            }
+            problem = "Type a whole number from 0 to \(ResetDelay.maximumMinutes) (one week).\n\n"
+        }
     }
 
     private func editShortcut() {

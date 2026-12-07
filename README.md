@@ -105,7 +105,7 @@ Quick Chat shows in the menu bar. It has no Dock icon.
 2. Press **⌥Space**. The panel opens at the bottom center of the screen under the pointer.
 3. Sign in to ChatGPT once, inside the panel. Email, Apple or Microsoft sign-in is the most reliable.
 4. Ask. Press ⌥Space, Esc or ⌘W to close the panel. The next ⌥Space opens the same conversation again, with your draft.
-5. When the panel stays closed for 10 minutes or more, it starts again, as ChatGPT Classic's companion window does. It shows a new chat, at the bottom center of the screen under the pointer. A maximized panel stays maximized. An empty chat keeps its draft.
+5. When the panel stays closed for 10 minutes or more, it resets, as ChatGPT Classic's companion window does. It shows a new chat, at the bottom center of the screen under the pointer. A maximized panel stays maximized. An empty chat keeps its draft. To change the time, or to turn the reset off, use **Reset After Closing** in the menu. **Custom…** accepts a number of minutes.
 
 Each time Quick Chat starts after a normal quit, it starts with empty drafts. After a crash, your drafts stay.
 

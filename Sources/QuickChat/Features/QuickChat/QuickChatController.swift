@@ -24,9 +24,6 @@ final class QuickChatController: NSObject {
     /// sign-in page), the panel goes back to the chat when it shows. A shorter hide keeps a
     /// sign-in in progress, for example while you copy a code from another app.
     private static let returnToChatAfter: TimeInterval = 5 * 60
-    /// Hidden longer than this, the panel starts again, as ChatGPT Classic's companion window
-    /// does: a new chat, at the default position.
-    private static let startOverAfter: TimeInterval = 10 * 60
 
     private let log = Log.make("QuickChat")
     private var panel: QuickChatPanel?
@@ -69,6 +66,11 @@ final class QuickChatController: NSObject {
     /// Starts a new chat while the panel stays hidden, so the old conversation does not show
     /// for a moment at the next show.
     private var startOver: Task<Void, Never>?
+    /// Hidden longer than this, the panel starts again, as ChatGPT Classic's companion window
+    /// does: a new chat, at the default position. nil: never. A change applies to a hidden panel.
+    var startOverAfter = ResetDelay.interval(minutes: ResetDelay.load()) {
+        didSet { scheduleStartOver() }
+    }
     private var workspaceObservers: [NSObjectProtocol] = []
     /// The panel showed since the app started; the first show places it at the default position.
     private var hasShown = false
@@ -128,7 +130,7 @@ final class QuickChatController: NSObject {
             }
         }
         // A timer can come late (for example after sleep), so the show also starts over.
-        let startsOver = hiddenAt.map { Date.now.timeIntervalSince($0) > Self.startOverAfter } == true
+        let startsOver = startOverAfter.map { after in hiddenAt.map { Date.now.timeIntervalSince($0) > after } == true } == true
         startOver?.cancel()
         startOver = nil
         hiddenAt = nil
@@ -205,12 +207,7 @@ final class QuickChatController: NSObject {
         keepFocusUntil = nil
         panel.orderOut(nil)
         hiddenAt = .now
-        startOver?.cancel()
-        startOver = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(Self.startOverAfter))
-            guard !Task.isCancelled else { return }
-            self?.startNewChatIfInConversation()
-        }
+        scheduleStartOver()
         if restoreFocus && NSApp.isActive { previousApp?.activate() }
     }
 
@@ -446,10 +443,23 @@ final class QuickChatController: NSObject {
             }
     }
 
+    /// While the panel is hidden: starts a new chat when the panel was hidden for `startOverAfter`.
+    private func scheduleStartOver() {
+        startOver?.cancel()
+        startOver = nil
+        guard let hiddenAt, let after = startOverAfter else { return }
+        let wait = max(0, after - Date.now.timeIntervalSince(hiddenAt))
+        startOver = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled else { return }
+            self?.startNewChatIfInConversation()
+        }
+    }
+
     /// An empty chat stays as it is, with its draft.
     private func startNewChatIfInConversation() {
         guard let webView, QuickChatLocation(webView.url).isConversation else { return }
-        log.info("Hidden for \(Int(Self.startOverAfter / 60)) minutes; starting a new chat")
+        log.info("Hidden for the reset delay; starting a new chat")
         newConversation()
     }
 
