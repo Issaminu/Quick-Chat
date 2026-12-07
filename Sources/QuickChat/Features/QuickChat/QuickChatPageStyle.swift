@@ -204,7 +204,13 @@ enum QuickChatPageStyle {
         }
         form[data-composer-placement="home"] { margin: 0 var(--quick-chat-inset) var(--quick-chat-inset) !important; }
         [data-thread-scroll-footer] { --thread-composer-bottom-inset: var(--quick-chat-inset) !important; }
-        [data-thread-scroll-footer] > [data-pip-obstacle] { padding-inline: var(--quick-chat-inset) !important; }
+        /* The conversation's composer has the panel's insets. The page puts it in a box of the footer
+           ([data-pip-obstacle]), in a column box. The column can be a grid with a scroll bar gap on
+           each side; in the panel it is only a wrapper. */
+        [data-thread-scroll-footer] > :has(> [data-pip-obstacle]) { display: contents !important; }
+        [data-thread-scroll-footer] > :has(> [data-pip-obstacle])::before,
+        [data-thread-scroll-footer] > :has(> [data-pip-obstacle])::after { display: none !important; }
+        [data-thread-scroll-footer] [data-pip-obstacle] { padding-inline: var(--quick-chat-inset) !important; }
 
         /* Messages end at the composer's top edge, so no text shows beside, below, or through it.
            ChatGPT keeps the composer area's height in --thread-scroll-padding-bottom (plus 1rem).
@@ -298,8 +304,11 @@ enum QuickChatPageStyle {
         }
 
         /* No toolbars on selected text: "Ask ChatGPT" on a message, and text formatting in the
-           composer. Both are floating boxes whose content is a toolbar of buttons
-           (role="presentation"); menus and other popovers have other content. */
+           composer. Each is a toolbar of buttons (role="presentation"). The page's toolbar box has
+           its fixed classes (pointer-events-auto, w-fit, overflow-hidden), wherever the page puts
+           it. Older pages put the toolbar in a floating box: in a Radix popper, or in a box above
+           the selection (translateY(-100%)). Menus and other popovers have other content. */
+        div[role="presentation"].pointer-events-auto.w-fit.overflow-hidden:has(> button),
         [data-radix-popper-content-wrapper]:has(> [role="dialog"] > [role="presentation"]),
         body > * > [style*="translateY(-100%)"]:has(> [role="presentation"] > button) { display: none !important; }
 

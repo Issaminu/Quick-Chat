@@ -57,6 +57,10 @@ enum PageStyleCheck {
         [data-thread-scroll-footer]::after { content:""; display:block; height:var(--thread-composer-bottom-inset); }
         [data-thread-scroll-footer] > [aria-hidden] { position:absolute; inset:0; }
         [data-pip-obstacle] { position:relative; padding:0 16px; }
+        .thread-composer-column { display:contents; }
+        .thread-composer-column:has([data-composer-match-home-size]) { display:grid; grid-template-columns:auto minmax(0,1fr) auto; }
+        .thread-composer-column:has([data-composer-match-home-size])::before,
+        .thread-composer-column:has([data-composer-match-home-size])::after { content:""; width:24px; overflow:hidden; }
         #scroll-down { position:absolute; left:50%; bottom:100%; width:32px; height:32px; }
         .disclaimer { visibility:var(--thread-composer-disclaimer-visibility, inherit); }
         [role="menu"] { position:fixed; top:200px; left:100px; width:100px; height:40px; }
@@ -75,6 +79,8 @@ enum PageStyleCheck {
         <div id="page"></div>
         </main></div><div role="menu" class="bg-surface">Menu</div>
         <div><div id="ask-toolbar" style="position:fixed; top:100px; transform:translateX(0%) translateY(-100%)"><div role="presentation"><button>Ask</button><div aria-hidden="true"></div></div></div></div>
+        <div data-floating-chat-annotation-layer><div style="position:absolute; top:100px"><div id="selection-toolbar" role="presentation" data-overlay-owner="o1" class="pointer-events-auto flex w-fit max-w-full overflow-hidden rounded-lg border shadow-lg"><button>Ask ChatGPT</button><div aria-hidden="true"></div></div></div></div>
+        <div data-overlay-owner="o2" data-slot="popover-content" role="dialog" id="popover" class="pointer-events-auto w-fit overflow-hidden"><div role="presentation"><button>Option</button></div></div>
         <div data-radix-popper-content-wrapper id="format-toolbar"><div role="dialog"><div role="presentation"><button aria-label="Link">L</button></div></div></div>
         <div data-radix-popper-content-wrapper id="model-menu"><div role="menu"><div role="group">Model</div></div></div>
         <template id="home"><div role="main">
@@ -90,9 +96,10 @@ enum PageStyleCheck {
               <div><div class="disclaimer" id="disclaimer" data-markdown-copy="exclude">Any disclaimer</div></div><div class="spacer" aria-hidden="true"></div></div>
             <div class="footer"><div data-thread-scroll-footer>
               <div aria-hidden="true" class="bg-surface"></div>
-              <div data-pip-obstacle><button id="scroll-down" class="bg-surface">↓</button>
-                <form data-chatgpt-composer data-composer-placement="thread"><div class="root"><div data-composer-body>
-                  <div data-rich-text-layout style="max-height:40px; overflow-y:auto"><div contenteditable="true"></div></div><div data-composer-expansion-control><button class="expand" data-composer-expand-toggle>E</button></div><button class="send">↑</button></div></div></form></div>
+              <div data-pip-obstacle="thread-footer-leading"><button id="scroll-down" class="bg-surface">↓</button></div>
+              <div class="thread-composer-column"><div data-pip-obstacle="thread-footer" data-thread-composer-backdrop="true">
+                <form data-chatgpt-composer data-composer-placement="thread" data-composer-match-home-size><div class="root"><div data-composer-body>
+                  <div data-rich-text-layout style="max-height:40px; overflow-y:auto"><div contenteditable="true"></div></div><div data-composer-expansion-control><button class="expand" data-composer-expand-toggle>E</button></div><button class="send">↑</button></div></div></form></div></div>
             </div></div>
           </div>
         </div></template>
@@ -139,7 +146,7 @@ enum PageStyleCheck {
                 'menus keep their fill': alpha(style('[role="menu"]').backgroundColor) === 255,
                 'composer has no Expand control of its own': !shown(composer.querySelector('[data-composer-expand-toggle]')),
                 'composer text does not stretch at its ends': getComputedStyle(composer.querySelector('[data-rich-text-layout]')).overscrollBehaviorY === 'none',
-                'selection toolbars are hidden, menus are not': !shown($('#ask-toolbar')) && !shown($('#format-toolbar')) && shown($('#model-menu'))
+                'selection toolbars are hidden, menus are not': !shown($('#ask-toolbar')) && !shown($('#selection-toolbar')) && !shown($('#format-toolbar')) && shown($('#model-menu')) && shown($('#popover'))
             };
             if ($('#hero')) {
                 result['greeting and notices are hidden'] = !shown($('#hero')) && !shown($('#greeting')) && !shown($('#notice'));
@@ -211,7 +218,7 @@ enum PageStyleCheck {
         // The test page's own menus stay out of these checks. Like ChatGPT, the messages start
         // below the title bar.
         let screenState = """
-            document.head.insertAdjacentHTML('beforeend', '<style id="screen-test">[role="menu"], [data-radix-popper-content-wrapper], #ask-toolbar { display:none !important; } [data-app-action-timeline-scroll] { --thread-content-top-inset:52px; padding-top:52px; }</style>');
+            document.head.insertAdjacentHTML('beforeend', '<style id="screen-test">[role="menu"], [data-radix-popper-content-wrapper], #ask-toolbar, #popover { display:none !important; } [data-app-action-timeline-scroll] { --thread-content-top-inset:52px; padding-top:52px; }</style>');
             """
         for (state, script) in [("empty chat", "show('home')"), ("conversation", "show('conversation')")] {
             _ = try await web.evaluateJavaScript(script + ";" + screenState)
