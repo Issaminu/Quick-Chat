@@ -273,16 +273,24 @@ enum QuickChatPageStyle {
             user-select: text !important;
         }
 
-        /* Like a native app, focus rings show only while you move the focus with the keyboard
-           (after Tab; the page script sets data-quick-chat-keyboard). A click, a button of the
-           panel that presses a page button, or a menu that gives the focus back to its button
-           (after Esc) shows none. The page draws rings as outlines, and as box shadows through
-           Tailwind's ring variables; the element's other shadows stay. Some draw the outline on
-           ::before or ::after (sidebar rows); :is() cannot hold those, so they have their own rule. */
-        html:not([data-quick-chat-keyboard]) :focus-visible::before,
-        html:not([data-quick-chat-keyboard]) :focus-visible::after { outline: none !important; }
-        html:not([data-quick-chat-keyboard]) :is(:focus-visible,
-            :is(button, a, summary, select, [role="button"], [role="link"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="combobox"], [role="menuitem"], [role="option"]):focus) {
+        /* No focus rings, also after Tab. The page draws rings in many ways:
+           - in its ring color (--color-ring and the colors made from it, and the buttons'
+             --button-ring-color): outlines, box shadows, and Tailwind rings, also on children of
+             the focused element. The ring colors are transparent everywhere.
+           - as an outline in another color, or the system's ring (outline: auto), or a Tailwind
+             ring: on the focused element (also on its ::before or ::after, as on sidebar rows); on
+             a parent of the focused element (focus-within: classes); in a group around it
+             (group-focus classes); and on an element after it (peer-focus classes). These lose
+             their outline and their Tailwind ring. Only elements with such a class lose them when
+             a child or a neighbor has the focus, so that borders drawn as outlines stay. */
+        * {
+            --color-ring: transparent !important;
+            --button-ring-color: transparent !important;
+        }
+        :focus, :focus::before, :focus::after,
+        [class*="focus-within:"]:focus-within,
+        :focus-within [class*="group-focus"], :focus-within [class*="group-has-focus"],
+        :focus ~ [class*="peer-focus"] {
             outline: none !important;
             --tw-ring-shadow: 0 0 #0000 !important;
             --tw-ring-offset-shadow: 0 0 #0000 !important;
@@ -429,7 +437,6 @@ enum QuickChatPageStyle {
             for (const name of ["input", "paste", "keyup"]) document.addEventListener(name, caretSoon, true);
             document.addEventListener("selectionchange", caretSoon);
 
-            // Focus rings: on with Tab, off with the next press of the mouse or the trackpad.
             const root = document.documentElement;
 
             // Safe mode. ChatGPT changes its page from time to time, and this style keys on the
@@ -495,8 +502,6 @@ enum QuickChatPageStyle {
                 setTimeout(() => checkSafety(false), 1500);
                 setTimeout(() => checkSafety(true), 5000);
             };
-            window.addEventListener("keydown", event => { if (event.key === "Tab") root.dataset.quickChatKeyboard = ""; }, true);
-            window.addEventListener("pointerdown", () => { delete root.dataset.quickChatKeyboard; }, true);
 
             // ↑ and ↓ move through the sidebar's conversations: while the small panel's sidebar is
             // open, while the sidebar has the focus, and after a press in the sidebar until a press

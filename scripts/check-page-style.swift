@@ -331,21 +331,36 @@ enum PageStyleCheck {
             if !presses[name]! { failures += 1 }
         }
 
-        // Focus rings: outside keyboard mode, the style removes outlines and Tailwind's ring
-        // shadows from focused controls (also when a menu gives the focus back after Esc). The
-        // check window is not the key window, so it reads the rule instead of a focused element.
-        let rings = try await web.evaluateJavaScript("""
-            (() => {
-                const rule = document.adoptedStyleSheets.flatMap(s => [...s.cssRules])
-                    .find(r => r.selectorText?.includes(':not([data-quick-chat-keyboard])') && r.selectorText.includes(':focus-visible') && r.selectorText.includes('button'));
-                if (!rule) return false;
-                const none = name => rule.style.getPropertyValue(name).replace(/\\s+/g, ' ').trim() === '0 0 #0000' && rule.style.getPropertyPriority(name) === 'important';
-                return rule.style.outlineStyle === 'none' && none('--tw-ring-shadow') && none('--tw-ring-offset-shadow') &&
-                    rule.selectorText.includes('button') && rule.selectorText.includes(':focus)');
-            })()
-            """) as? Bool == true
-        print("\(rings ? "PASS" : "FAIL") focus rings: outside keyboard mode, no outline and no ring shadow on focused controls")
-        if !rings { failures += 1 }
+        // Focus rings: none, also after Tab. The check window is not the key window, so :focus
+        // does not match here: it reads the rule for focused elements, and checks on elements
+        // that the ring color is transparent and that a border drawn as an outline stays.
+        let rings = try await web.callAsyncJavaScript("""
+            const rules = document.adoptedStyleSheets.flatMap(s => [...s.cssRules]);
+            const important = (rule, name, value) => rule.style.getPropertyValue(name).replace(/\\s+/g, ' ').trim() === value && rule.style.getPropertyPriority(name) === 'important';
+            const focus = rules.find(r => r.selectorText?.includes('[class*="focus-within:"]:focus-within'));
+            const parts = focus?.selectorText.split(',').map(part => part.trim()) ?? [];
+            const result = {};
+            result['no outline and no Tailwind ring on the focused element, its ::before and its ::after'] = !!focus &&
+                [':focus', ':focus::before', ':focus::after'].every(part => parts.includes(part)) &&
+                focus.style.outlineStyle === 'none' && ['--tw-ring-shadow', '--tw-ring-offset-shadow', '--tw-inset-ring-shadow'].every(name => important(focus, name, '0 0 #0000'));
+            result['no ring on a parent (focus-within:), in a group (group-focus) or after a peer (peer-focus)'] = !!focus &&
+                parts.some(part => part.includes('[class*="group-focus"]')) && parts.some(part => part.includes('[class*="peer-focus"]'));
+            const test = document.createElement('div');
+            test.innerHTML = '<div style="box-shadow: 0 0 0 2px var(--color-ring); outline: 2px solid var(--color-ring)"></div><div style="outline: 1px solid rgb(255, 0, 0)"></div>';
+            document.body.append(test);
+            const [ringed, card] = test.children;
+            result['the ring color is transparent'] = getComputedStyle(ringed).boxShadow.startsWith('rgba(0, 0, 0, 0)') && getComputedStyle(ringed).outlineColor === 'rgba(0, 0, 0, 0)';
+            result['a border drawn as an outline stays'] = getComputedStyle(card).outlineStyle === 'solid' && getComputedStyle(card).outlineColor === 'rgb(255, 0, 0)';
+            test.remove();
+            document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+            result['Tab does not turn rings on'] = !document.documentElement.hasAttribute('data-quick-chat-keyboard') && !rules.some(r => r.selectorText?.includes('quick-chat-keyboard'));
+            return result;
+            """, arguments: [:], in: nil, contentWorld: .page) as? [String: Bool] ?? [:]
+        for (name, pass) in rings.sorted(by: { $0.key < $1.key }) {
+            print("\(pass ? "PASS" : "FAIL") focus rings: \(name)")
+            if !pass { failures += 1 }
+        }
+        if rings.isEmpty { print("FAIL focus rings: the check did not run"); failures += 1 }
         // The sidebar's arrow keys, on a sidebar that the check adds for a moment (docked: no dialog).
         let sidebarKeys = try await web.callAsyncJavaScript("""
             const nav = document.createElement('nav');
@@ -383,12 +398,6 @@ enum PageStyleCheck {
             if !pass { failures += 1 }
         }
         if sidebarKeys.isEmpty { print("FAIL sidebar keys: the check did not run"); failures += 1 }
-        let pseudoRings = try await web.evaluateJavaScript("""
-            document.adoptedStyleSheets.flatMap(s => [...s.cssRules]).some(r => r.style?.outlineStyle === 'none' &&
-                ['::before', '::after'].every(p => r.selectorText?.split(',').some(part => part.trim() === 'html:not([data-quick-chat-keyboard]) :focus-visible' + p)))
-            """) as? Bool == true
-        print("\(pseudoRings ? "PASS" : "FAIL") focus rings: outside keyboard mode, no outline on ::before or ::after of a focused element (sidebar rows)")
-        if !pseudoRings { failures += 1 }
 
         // Light mode: the primary button turns black with a white icon.
         let lightButton = try await web.evaluateJavaScript("""
