@@ -151,8 +151,8 @@ enum PageStyleCheck {
                 'primary button is white with a black icon': getComputedStyle(send).backgroundColor === 'rgb(255, 255, 255)' && getComputedStyle(send).color === 'rgb(0, 0, 0)',
                 'menus keep their fill': alpha(style('[role="menu"]').backgroundColor) === 255,
                 'composer has no Expand control of its own': !shown(composer.querySelector('[data-composer-expand-toggle]')),
-                'composer has 1 line, 8 points above the text and none below': (() => { const home = getComputedStyle(composer.querySelector('.home-input')), stacked = getComputedStyle(composer.querySelector('.stacked-input')), editor = getComputedStyle(composer.querySelector('.stacked-input > div'));
-                    return home.minHeight === '26px' && home.paddingTop === '8px' && home.paddingBottom === '0px' && home.paddingLeft === '18px' && stacked.paddingTop === '8px' && stacked.paddingBottom === '0px' && editor.minHeight === '26px'; })(),
+                'composer has 1 line, 14 points above the text and 6 below': (() => { const home = getComputedStyle(composer.querySelector('.home-input')), stacked = getComputedStyle(composer.querySelector('.stacked-input')), editor = getComputedStyle(composer.querySelector('.stacked-input > div'));
+                    return home.minHeight === '26px' && home.paddingTop === '14px' && home.paddingBottom === '6px' && home.paddingLeft === '18px' && stacked.paddingTop === '14px' && stacked.paddingBottom === '6px' && editor.minHeight === '26px'; })(),
                 'composer text does not stretch at its ends': getComputedStyle(composer.querySelector('[data-rich-text-layout]')).overscrollBehaviorY === 'none',
                 'selection toolbars are hidden, menus are not': !shown($('#ask-toolbar')) && !shown($('#selection-toolbar')) && !shown($('#format-toolbar')) && shown($('#model-menu')) && shown($('#popover'))
             };
