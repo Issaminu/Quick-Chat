@@ -187,6 +187,17 @@ enum QuickChatPageStyle {
             --color-text-composer-primary: light-dark(#fff, #000) !important;
         }
         form[data-chatgpt-composer] [data-composer-body] { border-radius: var(--quick-chat-composer-radius) !important; }
+        /* Below 640 points, ChatGPT uses its phone composer: a text area of at least 2 lines, with
+           15 points above and 16 below the text. The panel keeps 1 line, 8 points above the text
+           and none below it, as ChatGPT's own conversation composer had. */
+        @media not all and (min-width: 40rem) {
+            form[data-chatgpt-composer], form[data-chatgpt-composer] * {
+                --min-rows-composer-home: 1 !important;
+                --composer-editor-min-height: var(--min-height-composer) !important;
+                --padding-composer-input: calc(var(--spacing) * 2) calc(var(--spacing) * 4.5) 0px !important;
+                --padding-composer-stacked-input-block: calc(var(--spacing) * 2) 0px !important;
+            }
+        }
         /* While the composer's text overflows, space below the last line lets it scroll above the
            text area's bottom fade. */
         form[data-chatgpt-composer] [data-rich-text-layout][data-overflowing] > [contenteditable="true"] { padding-bottom: 16px !important; }

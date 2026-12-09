@@ -57,6 +57,12 @@ enum PageStyleCheck {
         [data-thread-scroll-footer]::after { content:""; display:block; height:var(--thread-composer-bottom-inset); }
         [data-thread-scroll-footer] > [aria-hidden] { position:absolute; inset:0; }
         [data-pip-obstacle] { position:relative; padding:0 16px; }
+        /* Like ChatGPT's phone composer: at least 2 lines, and padding around the text. */
+        :root { --spacing:4px; --min-height-composer:26px; }
+        form[data-chatgpt-composer] { --min-rows-composer-home:2; --padding-composer-input:15px 18px 16px; --padding-composer-stacked-input-block:15px 16px; }
+        .home-input { padding:var(--padding-composer-input); min-height:calc(26px * var(--min-rows-composer-home)); }
+        .stacked-input { padding-block:var(--padding-composer-stacked-input-block); }
+        .stacked-input > div { --composer-editor-min-height:52px; min-height:var(--composer-editor-min-height); }
         .thread-composer-column { display:contents; }
         .thread-composer-column:has([data-composer-match-home-size]) { display:grid; grid-template-columns:auto minmax(0,1fr) auto; }
         .thread-composer-column:has([data-composer-match-home-size])::before,
@@ -87,7 +93,7 @@ enum PageStyleCheck {
           <div id="hero"><h1 id="greeting">Any greeting</h1><p>Any description</p></div>
           <div id="composer-block"><div data-home-feed-composer class="contents">
             <form data-chatgpt-composer data-composer-placement="home"><div class="root"><div data-composer-body>
-              <div data-rich-text-layout style="max-height:40px; overflow-y:auto"><div contenteditable="true"></div></div><div data-composer-expansion-control><button class="expand" data-composer-expand-toggle>E</button></div><button class="send">↑</button></div></div></form>
+              <div class="home-input"></div><div class="stacked-input"><div></div></div><div data-rich-text-layout style="max-height:40px; overflow-y:auto"><div contenteditable="true"></div></div><div data-composer-expansion-control><button class="expand" data-composer-expand-toggle>E</button></div><button class="send">↑</button></div></div></form>
           </div><div id="notice">Any notice</div></div>
         </div></template>
         <template id="conversation"><div id="thread">
@@ -99,7 +105,7 @@ enum PageStyleCheck {
               <div data-pip-obstacle="thread-footer-leading"><button id="scroll-down" class="bg-surface">↓</button></div>
               <div class="thread-composer-column"><div data-pip-obstacle="thread-footer" data-thread-composer-backdrop="true">
                 <form data-chatgpt-composer data-composer-placement="thread" data-composer-match-home-size><div class="root"><div data-composer-body>
-                  <div data-rich-text-layout style="max-height:40px; overflow-y:auto"><div contenteditable="true"></div></div><div data-composer-expansion-control><button class="expand" data-composer-expand-toggle>E</button></div><button class="send">↑</button></div></div></form></div></div>
+                  <div class="home-input"></div><div class="stacked-input"><div></div></div><div data-rich-text-layout style="max-height:40px; overflow-y:auto"><div contenteditable="true"></div></div><div data-composer-expansion-control><button class="expand" data-composer-expand-toggle>E</button></div><button class="send">↑</button></div></div></form></div></div>
             </div></div>
           </div>
         </div></template>
@@ -145,6 +151,8 @@ enum PageStyleCheck {
                 'primary button is white with a black icon': getComputedStyle(send).backgroundColor === 'rgb(255, 255, 255)' && getComputedStyle(send).color === 'rgb(0, 0, 0)',
                 'menus keep their fill': alpha(style('[role="menu"]').backgroundColor) === 255,
                 'composer has no Expand control of its own': !shown(composer.querySelector('[data-composer-expand-toggle]')),
+                'composer has 1 line, 8 points above the text and none below': (() => { const home = getComputedStyle(composer.querySelector('.home-input')), stacked = getComputedStyle(composer.querySelector('.stacked-input')), editor = getComputedStyle(composer.querySelector('.stacked-input > div'));
+                    return home.minHeight === '26px' && home.paddingTop === '8px' && home.paddingBottom === '0px' && home.paddingLeft === '18px' && stacked.paddingTop === '8px' && stacked.paddingBottom === '0px' && editor.minHeight === '26px'; })(),
                 'composer text does not stretch at its ends': getComputedStyle(composer.querySelector('[data-rich-text-layout]')).overscrollBehaviorY === 'none',
                 'selection toolbars are hidden, menus are not': !shown($('#ask-toolbar')) && !shown($('#selection-toolbar')) && !shown($('#format-toolbar')) && shown($('#model-menu')) && shown($('#popover'))
             };
