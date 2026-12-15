@@ -471,7 +471,23 @@ enum QuickChatPageStyle {
             let safeMode = null;
             const editorShows = () => [...document.querySelectorAll('form [contenteditable="true"], form textarea')]
                 .some(e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && e.getBoundingClientRect().width > 8);
-            const conversationText = () => location.pathname.startsWith("/c/") ? (document.querySelector("main")?.innerText.length ?? 0) : 0;
+            // The length of a conversation's visible text. The title bar and the notice below the
+            // messages do not count, because the style hides them on purpose. In a new temporary
+            // chat, the notice can be longer than the first message.
+            const conversationText = () => {
+                const main = location.pathname.startsWith("/c/") && document.querySelector("main");
+                if (!main) return 0;
+                let length = 0;
+                const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+                while (walker.nextNode()) {
+                    const parent = walker.currentNode.parentElement;
+                    if (parent && !parent.closest('header[data-app-shell-titlebar], [data-markdown-copy="exclude"]')
+                        && parent.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+                        length += walker.currentNode.data.trim().length;
+                    }
+                }
+                return length;
+            };
             const harm = () => {
                 const styled = { editor: editorShows(), text: conversationText() };
                 style.disabled = true;

@@ -577,6 +577,49 @@ enum PageStyleCheck {
         if !missingFound { failures += 1 }
         for page in partPages { page.window?.orderOut(nil) }
 
+        // Safe mode and the messages. A new temporary chat has one short message and a long
+        // notice below it. The style hides the notice and the title bar's text on purpose, so
+        // safe mode stays off. A page change that makes the style hide the messages (here, the
+        // empty chat's rule hides them) starts safe mode.
+        let notice = String(repeating: "Temporary chats do not show in history. ", count: 5)
+        let answer = String(repeating: "The sea is wide and deep. ", count: 12)
+        let conversations = [
+            """
+            <div data-app-shell-active-page="true"><main data-app-shell-main-surface>
+            <header data-app-shell-titlebar><div data-app-shell-header-slot="start"></div><div>ChatGPT 5 Thinking, temporary chat</div></header>
+            <div data-app-action-timeline-scroll><div><div><div data-user-message-bubble>Write 3 short paragraphs about the sea.</div></div>
+            <div><div data-markdown-copy="exclude">\(notice)</div></div><div></div></div></div>
+            <form data-chatgpt-composer><div contenteditable="true" style="width:200px"></div></form>
+            </main></div>
+            """,
+            """
+            <div data-app-shell-active-page="true"><main data-app-shell-main-surface>
+            <header data-app-shell-titlebar></header><div data-app-action-timeline-scroll></div>
+            <div role="main"><div>\(answer)</div><div data-home-feed-composer>
+            <form data-chatgpt-composer><div contenteditable="true" style="width:200px"></div></form></div></div>
+            </main></div>
+            """,
+        ]
+        var conversationPages: [WKWebView] = []
+        for body in conversations {
+            let page = WKWebView(frame: NSRect(x: 0, y: 0, width: 440, height: 540), configuration: configuration)
+            let pageWindow = NSWindow(contentRect: page.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            pageWindow.contentView = page
+            pageWindow.orderFront(nil)
+            page.loadHTMLString("<!doctype html><html><body>\(body)</body></html>", baseURL: URL(string: "https://chatgpt.com/c/test?temporary-chat=true"))
+            conversationPages.append(page)
+        }
+        try await Task.sleep(for: .seconds(9))
+        let messageReasons = [try await conversationPages[0].evaluateJavaScript("document.documentElement.dataset.quickChatSafeMode ?? ''") as? String,
+                              try await conversationPages[1].evaluateJavaScript("document.documentElement.dataset.quickChatSafeMode ?? ''") as? String]
+        let temporaryOK = messageReasons[0] == ""
+        print("\(temporaryOK ? "PASS" : "FAIL") safe mode: a new temporary chat (a short message and a long notice) does not start it \(temporaryOK ? "" : "(\(messageReasons[0] ?? "nil"))")")
+        if !temporaryOK { failures += 1 }
+        let hiddenFound = messageReasons[1] == "messages"
+        print("\(hiddenFound ? "PASS" : "FAIL") safe mode: a style that hides the messages starts it \(hiddenFound ? "" : "(\(messageReasons[1] ?? "nil"))")")
+        if !hiddenFound { failures += 1 }
+        for page in conversationPages { page.window?.orderOut(nil) }
+
         // PageHooks names every data attribute and CSS variable of the page that the style and
         // the panel's scripts use, so the daily page check covers them. Attributes that only
         // start a new page report (data-state, data-theme) need no check.
