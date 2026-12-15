@@ -5,8 +5,8 @@ import Foundation
 /// The style keys only on ChatGPT's semantic attributes (`data-app-shell-*`, `data-composer-*`,
 /// `data-thread-*`) and design tokens (`--composer-*`), never on text or generated class names.
 /// CSS applies to every re-render without scripts that tag elements. If ChatGPT renames a hook,
-/// that part of the style stops. If the panel then cannot show the chat (safe mode, in `script`),
-/// it shows an error instead of the page.
+/// that part of the style stops. If the style then hides the composer or the messages (safe mode,
+/// in `script`), the style turns itself off and the panel shows the plain page with a notice.
 enum QuickChatPageStyle {
     static let windowCornerRadius = 20
     static let composerInset = 8
@@ -460,44 +460,48 @@ enum QuickChatPageStyle {
             const root = document.documentElement;
 
             // Safe mode. ChatGPT changes its page from time to time, and this style keys on the
-            // page's structure. The panel cannot show its chat on a chat page when the style hides
-            // the composer or most of a conversation's text, or when a part that the style needs
-            // is gone. Then the style turns itself off for this page, and the panel covers the
-            // page with an error and a button to report the change. The test turns the style off
-            // and on again in one task, so nothing is drawn in between. It runs a moment after the
-            // page loads and after each move to another page. A page that is still loading can
-            // look broken for a moment, so a problem counts only when it is still there 2 seconds
-            // later on the same page. A missing part counts only from the second run.
+            // page's structure. A page change can make the style hide what you need: the composer,
+            // or the text of the messages. Then the style turns itself off for this page, and the
+            // panel shows the plain page with a small notice and a button to report the change.
+            // The chat stays usable. The test turns the style off and on again in one task, so
+            // nothing is drawn in between. It runs a moment after the page loads and after each
+            // move to another page; a move also turns the style on again, because the problem
+            // can be on one page only. A page that is still loading can look broken for a moment,
+            // so a problem counts only when it is still there 2 seconds later on the same page.
+            // A part of the page that the style uses and that is gone does not start safe mode:
+            // the style's rules for that part stop, and the rest of the page works. The panel
+            // only writes it to its log; the daily page check reports it.
             let safeMode = null;
+            const visible = e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
             const editorShows = () => [...document.querySelectorAll('form [contenteditable="true"], form textarea')]
-                .some(e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && e.getBoundingClientRect().width > 8);
-            // The length of a conversation's visible text. The title bar and the notice below the
-            // messages do not count, because the style hides them on purpose. In a new temporary
-            // chat, the notice can be longer than the first message.
-            const conversationText = () => {
-                const main = location.pathname.startsWith("/c/") && document.querySelector("main");
-                if (!main) return 0;
+                .some(e => visible(e) && e.getBoundingClientRect().width > 8);
+            // The number of visible characters in the message list. The notice below the messages
+            // does not count, because the style hides it on purpose.
+            const messageText = () => {
+                const list = document.querySelector("[data-app-action-timeline-scroll]");
+                if (!list) return 0;
                 let length = 0;
-                const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+                const walker = document.createTreeWalker(list, NodeFilter.SHOW_TEXT);
                 while (walker.nextNode()) {
                     const parent = walker.currentNode.parentElement;
-                    if (parent && !parent.closest('header[data-app-shell-titlebar], [data-markdown-copy="exclude"]')
-                        && parent.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+                    if (parent && !parent.closest('[data-markdown-copy="exclude"]') && visible(parent)) {
                         length += walker.currentNode.data.trim().length;
                     }
                 }
                 return length;
             };
             const harm = () => {
-                const styled = { editor: editorShows(), text: conversationText() };
+                const styled = { editor: editorShows(), text: messageText() };
                 style.disabled = true;
-                const plain = { editor: editorShows(), text: conversationText() };
+                const plain = { editor: editorShows(), text: messageText() };
                 style.disabled = false;
                 if (plain.editor && !styled.editor) return "composer";
-                if (plain.text > 200 && styled.text < plain.text / 2) return "messages";
+                // The style hides 100 characters or more of the messages, or all of them.
+                const hidden = plain.text - styled.text;
+                if (hidden >= 100 || (plain.text > 0 && styled.text === 0)) return "messages";
                 return null;
             };
-            // The parts of a chat page (the empty chat or a conversation) that the style needs.
+            // The parts of a chat page (the empty chat or a conversation) that the style uses.
             const neededParts = () => {
                 const conversation = /^\/(g\/[^/]+\/)?c\/[^/]+/.test(location.pathname);
                 if (location.pathname !== "/" && !conversation) return [];
@@ -505,22 +509,22 @@ enum QuickChatPageStyle {
                         ["page surface", "main[data-app-shell-main-surface]"],
                         ...(conversation ? [["message list", "[data-app-action-timeline-scroll]"]] : [])];
             };
-            const missing = () => {
+            const reportMissingParts = () => {
                 // A chat page has a text field; other pages (settings, sign-in) need none of these parts.
                 const field = [...document.querySelectorAll('[contenteditable="true"], textarea')]
-                    .some(e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && e.getBoundingClientRect().width > 8);
-                if (!field) return null;
+                    .some(e => visible(e) && e.getBoundingClientRect().width > 8);
+                if (!field) return;
                 const gone = neededParts().filter(([, selector]) => !document.querySelector(selector)).map(([name]) => name);
-                return gone.length ? `missing ${gone.join(", ")}` : null;
+                if (gone.length) post({ type: "missingParts", parts: gone });
             };
             const checkSafety = final => {
                 if (safeMode || document.readyState !== "complete") return;
-                const problem = () => harm() ?? (final ? missing() : null);
-                if (!problem()) return;
+                if (final) reportMissingParts();
+                if (!harm()) return;
                 const page = location.href;
                 setTimeout(() => {
                     if (safeMode || location.href !== page) return;
-                    const reason = problem();
+                    const reason = harm();
                     if (reason) enterSafeMode(reason);
                 }, 2000);
             };
@@ -531,10 +535,17 @@ enum QuickChatPageStyle {
                 post({ type: "safeMode", reason });
                 schedule();
             };
+            const leaveSafeMode = () => {
+                safeMode = null;
+                style.disabled = false;
+                delete root.dataset.quickChatSafeMode;
+                post({ type: "safeMode", reason: null });
+            };
             let checkedPage = "";
             const checkSafetySoon = () => {
                 if (location.href === checkedPage) return;
                 checkedPage = location.href;
+                if (safeMode) leaveSafeMode();
                 setTimeout(() => checkSafety(false), 1500);
                 setTimeout(() => checkSafety(true), 5000);
             };
@@ -662,7 +673,7 @@ enum QuickChatPageStyle {
                 for (const element of document.querySelectorAll(thinScrollBars)) keepThinScrollBar(element);
                 // Until the page's own style loads, it has no color scheme; the panel then keeps its theme.
                 const scheme = getComputedStyle(document.documentElement).colorScheme;
-                // In safe mode the panel's error covers the page; the page has none of the panel's buttons.
+                // In safe mode the page shows its own title bar, so the panel shows none of its buttons.
                 const titleBar = !safeMode && !!document.querySelector("header[data-app-shell-titlebar]");
                 if (document.readyState === "complete") checkSafetySoon();
                 // In a wide window the page docks its sidebar (or its row of icons) on the left;

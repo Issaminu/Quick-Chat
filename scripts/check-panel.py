@@ -76,7 +76,7 @@ enum Check {
         let buttons=background.subviews.compactMap{$0 as? HeaderButtons}.first!
         let loading=background.subviews.compactMap{$0 as? LoadingView}.first!
         let cover=background.subviews.compactMap{$0 as? ResizeCover}.first!
-        let errorView=background.subviews.compactMap{$0 as? PageErrorView}.first!
+        let notice=background.subviews.compactMap{$0 as? PageChangeNotice}.first!
         let screen=NSScreen.screens.first{$0.frame.intersects(panel.frame)}!
         check(abs(panel.frame.minX-(screen.visibleFrame.midX-panel.frame.width/2))<1 && abs(panel.frame.minY-(screen.visibleFrame.minY+32))<1,"fresh panel opens bottom-center")
         check(panel.frame.size==NSSize(width:440,height:540),"default dimensions match the reference popup")
@@ -269,10 +269,10 @@ enum Check {
         while opacity() != 1 && Date().timeIntervalSince(backStarted) < 0.1 { try? await Task.sleep(for:.milliseconds(2)) }
         check(midFade > 0 && midFade < 1 && opacity() == 1,"the pointer stops a hide fade and shows the title bar at once",[midFade,opacity()])
 
-        let materials=[background, loading, cover, errorView].compactMap{$0 as? PanelMaterialView}
+        let materials=[background, loading, cover].compactMap{$0 as? PanelMaterialView}
         _=await js(web,"document.documentElement.style.colorScheme='light'")
         await wait { materials.allSatisfy(\.isLight) }
-        check(materials.count==4 && materials.allSatisfy(\.isLight),"a light page gets the light material, also for the loading view, the cover and the error")
+        check(materials.count==3 && materials.allSatisfy(\.isLight),"a light page gets the light material, also for the loading view and the cover")
         _=await js(web,"document.documentElement.style.colorScheme='dark'")
         await wait { !materials.contains(where: \.isLight) }
         check(!materials.contains(where: \.isLight),"a dark page gets the dark material again")
@@ -336,36 +336,43 @@ enum Check {
         panel.setFrame(frame,display:true)
         controller.setPointerInside(true)
 
-        // When the panel cannot show the chat (safe mode), an error covers the page.
-        check(errorView.isHidden && controller.pageStyleOffReason == nil,"the fixture page does not start safe mode (its checks ran 1.5 and 5 seconds after load, each confirmed 2 seconds later)",controller.pageStyleOffReason as Any)
-        _=await js(web,"webkit.messageHandlers.quickChat.postMessage({type:'safeMode',reason:'missing title bar'})")
-        await wait { !errorView.isHidden }
-        check(!errorView.isHidden && errorView.detail.stringValue.contains("missing title bar"),"safe mode shows the error with what the page style found",errorView.detail.stringValue)
-        check(visible(buttons)==["close"],"on the error, only Close shows",visible(buttons))
-        check(panel.firstResponder === errorView,"the error has the keyboard, so Esc and Return reach it",[String(describing:panel.firstResponder),panel.isKeyWindow])
-        let report=errorView.onReport
+        // When the page style hides the composer or the messages (safe mode), the style turns
+        // itself off. The panel shows the plain page, which stays usable, with a notice.
+        check(notice.isHidden && controller.pageStyleOffReason == nil,"the fixture page does not start safe mode (its checks ran 1.5 and 5 seconds after load, each confirmed 2 seconds later)",controller.pageStyleOffReason as Any)
+        let buttonsBefore=visible(buttons)
+        _=await js(web,"webkit.messageHandlers.quickChat.postMessage({type:'safeMode',reason:'messages'})")
+        await wait { !notice.isHidden }
+        check(!notice.isHidden && notice.text.stringValue.contains("hid the messages") && notice.text.stringValue.contains("without its style"),"safe mode shows a notice with what the page style hid",notice.text.stringValue)
+        check(notice.frame.height < 120 && notice.frame.maxY < background.bounds.height - 40,"the notice is small and below the page's own title bar, so the page stays usable",notice.frame)
+        check(visible(buttons).isEmpty,"while the style is off, the page shows its own title bar and the panel shows none of its buttons",visible(buttons))
+        check(panel.firstResponder === web,"the page keeps the keyboard",String(describing:panel.firstResponder))
+        let report=notice.onReport
         var reports=0
-        errorView.onReport={ reports += 1 }
-        let returnKey=NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:panel.windowNumber,context:nil,characters:"\r",charactersIgnoringModifiers:"\r",isARepeat:false,keyCode:36)!
-        panel.sendEvent(returnKey)
-        errorView.report.performClick(nil)
-        errorView.onReport=report
-        check(reports==2 && errorView.report.title=="Report Issue" && errorView.retry.title=="Try Again","the error has Report Issue (also Return) and Try Again",reports)
-        let issue=URLComponents(url:QuickChatController.issueURL(reason:"missing title bar",location:QuickChatLocation(URL(string:"https://chatgpt.com/c/abc123?temporary-chat=true"))),resolvingAgainstBaseURL:false)!
+        notice.onReport={ reports += 1 }
+        notice.report.performClick(nil)
+        notice.onReport=report
+        check(reports==1 && notice.report.title=="Report","the notice has Report",reports)
+        let issue=URLComponents(url:QuickChatController.issueURL(reason:"messages",location:QuickChatLocation(URL(string:"https://chatgpt.com/c/abc123?temporary-chat=true"))),resolvingAgainstBaseURL:false)!
         let issueBody=issue.queryItems?.first{$0.name=="body"}?.value ?? ""
-        check(issue.host=="github.com" && issue.path=="/Issaminu/Quick-Chat/issues/new" && issue.queryItems?.first{$0.name=="title"}?.value=="ChatGPT changed its page: missing title bar","Report Issue opens a new issue in the repository, with the reason in its title",issue.string ?? "")
-        check(issueBody.contains("missing title bar") && issueBody.contains("a temporary conversation") && issueBody.contains("macOS") && !issueBody.contains("abc123"),"the issue says what was found, the kind of page and the versions, without the page address",issueBody)
+        check(issue.host=="github.com" && issue.path=="/Issaminu/Quick-Chat/issues/new" && issue.queryItems?.first{$0.name=="title"}?.value=="ChatGPT changed its page: messages","Report opens a new issue in the repository, with the reason in its title",issue.string ?? "")
+        check(issueBody.contains("messages") && issueBody.contains("a temporary conversation") && issueBody.contains("macOS") && !issueBody.contains("abc123"),"the issue says what was found, the kind of page and the versions, without the page address",issueBody)
         panel.cancelOperation(nil)
-        check(!panel.isVisible,"Esc on the error hides the panel")
+        check(!panel.isVisible,"Esc hides the panel while the style is off")
         controller.show()
-        check(!errorView.isHidden && panel.firstResponder === errorView,"the error stays after the panel shows again")
-        // The navigation spy (the web view's delegate since the button checks) stops the load.
-        let requestsBefore=spy.requests
-        errorView.retry.performClick(nil)
-        await wait { spy.requests > requestsBefore }
-        check(spy.requests == requestsBefore+1,"Try Again loads the page again",spy.requests-requestsBefore)
+        check(!notice.isHidden && panel.firstResponder === web,"the notice stays after the panel shows again, and the page has the keyboard")
+        notice.dismiss.performClick(nil)
+        check(notice.isHidden && controller.pageStyleOffReason == "messages" && visible(buttons).isEmpty,"× closes the notice; the style stays off for this page",[controller.pageStyleOffReason as Any,visible(buttons)])
+        _=await js(web,"webkit.messageHandlers.quickChat.postMessage({type:'safeMode',reason:null})")
+        await wait { controller.pageStyleOffReason == nil }
+        check(notice.isHidden && controller.pageStyleOffReason == nil && visible(buttons)==buttonsBefore,"a move to another page turns the style on again: the panel's buttons show again",[visible(buttons),buttonsBefore])
+        _=await js(web,"webkit.messageHandlers.quickChat.postMessage({type:'safeMode',reason:'composer'})")
+        await wait { !notice.isHidden }
+        check(notice.text.stringValue.contains("hid the text field"),"the notice names a hidden composer as the text field",notice.text.stringValue)
         controller.webView(web,didCommit:nil) // the new page
-        check(errorView.isHidden && controller.pageStyleOffReason == nil && panel.firstResponder === web && visible(buttons).contains("new") && visible(buttons).contains("expand"),"a new page removes the error and gives the keyboard back to the page",visible(buttons))
+        check(notice.isHidden && controller.pageStyleOffReason == nil && panel.firstResponder === web && visible(buttons).contains("new") && visible(buttons).contains("expand"),"a new page removes the notice",visible(buttons))
+        _=await js(web,"webkit.messageHandlers.quickChat.postMessage({type:'missingParts',parts:['title bar']})")
+        try? await Task.sleep(for:.milliseconds(200))
+        check(notice.isHidden && controller.pageStyleOffReason == nil,"a missing page part does not turn the style off or show the notice")
 
         buttons.close.performClick(nil)
         check(!panel.isVisible,"Close hides the panel")

@@ -5,10 +5,22 @@
 // Checks the page style against a small page that has the same hooks as chatgpt.com: the
 // empty chat first, then the conversation layout that the page switches to (without loading)
 // after the first message. It also checks that PageHooks names every hook of the style, and
-// that safe mode starts when the style hides the composer or a part that it needs is gone.
+// that safe mode starts when the style hides the composer or the messages, and only then.
 // scripts/check-page-hooks.swift checks the real page every day.
 import AppKit
 import WebKit
+
+/// Keeps the parts that each page reports as gone (the page script's "missingParts" message).
+@MainActor
+final class PageMessageLog: NSObject, WKScriptMessageHandler {
+    var missingParts: [ObjectIdentifier: [String]] = [:]
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any], body["type"] as? String == "missingParts",
+              let page = message.webView else { return }
+        missingParts[ObjectIdentifier(page)] = body["parts"] as? [String] ?? []
+    }
+}
 
 @main
 @MainActor
@@ -192,6 +204,8 @@ enum PageStyleCheck {
     static func check() async throws {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        let messageLog = PageMessageLog()
+        configuration.userContentController.add(messageLog, name: "quickChat")
         configuration.userContentController.addUserScript(WKUserScript(
             source: QuickChatPageStyle.script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 440, height: 540), configuration: configuration)
@@ -557,8 +571,9 @@ enum PageStyleCheck {
         if !briefOK { failures += 1 }
         briefWindow.orderOut(nil)
 
-        // Safe mode: a chat page without a part that the style needs (here the title bar) starts
-        // safe mode 5 + 2 seconds after it loads. A page that is not a chat page does not.
+        // A chat page without a part that the style uses (here the title bar) keeps the style on:
+        // only the rules for that part stop. The page reports the part 5 seconds after it loads,
+        // for the panel's log. A page that is not a chat page reports nothing.
         let parts = "<div data-app-shell-active-page=\"true\"><main data-app-shell-main-surface><form data-chatgpt-composer><div contenteditable=\"true\" style=\"width:200px\">Draft</div></form></main></div>"
         var partPages: [WKWebView] = []
         for path in ["/", "/gpts"] {
@@ -572,8 +587,9 @@ enum PageStyleCheck {
         try await Task.sleep(for: .seconds(9))
         let reasons = [try await partPages[0].evaluateJavaScript("document.documentElement.dataset.quickChatSafeMode ?? ''") as? String,
                        try await partPages[1].evaluateJavaScript("document.documentElement.dataset.quickChatSafeMode ?? ''") as? String]
-        let missingFound = reasons == ["missing title bar", ""]
-        print("\(missingFound ? "PASS" : "FAIL") safe mode: a chat page without the title bar starts safe mode, and another page does not \(missingFound ? "" : "(\(reasons))")")
+        let reported = partPages.map { messageLog.missingParts[ObjectIdentifier($0)] }
+        let missingFound = reasons == ["", ""] && reported[0] == ["title bar"] && reported[1] == nil
+        print("\(missingFound ? "PASS" : "FAIL") safe mode: a chat page without the title bar keeps the style on and reports the part, and another page reports nothing \(missingFound ? "" : "(\(reasons), \(reported))")")
         if !missingFound { failures += 1 }
         for page in partPages { page.window?.orderOut(nil) }
 
@@ -594,8 +610,8 @@ enum PageStyleCheck {
             """,
             """
             <div data-app-shell-active-page="true"><main data-app-shell-main-surface>
-            <header data-app-shell-titlebar></header><div data-app-action-timeline-scroll></div>
-            <div role="main"><div>\(answer)</div><div data-home-feed-composer>
+            <header data-app-shell-titlebar></header>
+            <div role="main"><div data-app-action-timeline-scroll><div><div>\(answer)</div></div></div><div data-home-feed-composer>
             <form data-chatgpt-composer><div contenteditable="true" style="width:200px"></div></form></div></div>
             </main></div>
             """,
@@ -618,6 +634,18 @@ enum PageStyleCheck {
         let hiddenFound = messageReasons[1] == "messages"
         print("\(hiddenFound ? "PASS" : "FAIL") safe mode: a style that hides the messages starts it \(hiddenFound ? "" : "(\(messageReasons[1] ?? "nil"))")")
         if !hiddenFound { failures += 1 }
+        // A move to another page turns the style on again, and checks the new page again. This
+        // page still hides its messages, so safe mode starts again 1.5 + 2 seconds later.
+        let stateScript = "[document.documentElement.dataset.quickChatSafeMode ?? '', document.adoptedStyleSheets.some(s => !s.disabled && [...s.cssRules].some(r => r.name === '--quick-chat-title-bar-shown'))]"
+        _ = try await conversationPages[1].evaluateJavaScript("history.pushState(null, '', '/c/other'); document.body.append(document.createElement('div')); 0")
+        try await Task.sleep(for: .milliseconds(500))
+        let afterMove = try await conversationPages[1].evaluateJavaScript(stateScript) as? [Any] ?? []
+        try await Task.sleep(for: .seconds(4))
+        let later = try await conversationPages[1].evaluateJavaScript(stateScript) as? [Any] ?? []
+        let moveOK = afterMove.first as? String == "" && afterMove.last as? Bool == true
+            && later.first as? String == "messages" && later.last as? Bool == false
+        print("\(moveOK ? "PASS" : "FAIL") safe mode: a move to another page turns the style on and checks again \(moveOK ? "" : "(\(afterMove), \(later))")")
+        if !moveOK { failures += 1 }
         for page in conversationPages { page.window?.orderOut(nil) }
 
         // PageHooks names every data attribute and CSS variable of the page that the style and

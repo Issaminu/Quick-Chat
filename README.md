@@ -164,9 +164,11 @@ Quick Chat changes how chatgpt.com looks inside the panel. It changes only the l
 
 The style uses only ChatGPT's own semantic attributes (`data-app-shell-*`, `data-composer-*`, `data-thread-*`) and design tokens, never text or generated class names. When ChatGPT changes its page, a part of the style that loses its hook stops working. Three more guards find these changes:
 
-- **Safe mode.** A moment after a page loads, the page script checks if the style hides the composer or most of a conversation's text. On the empty chat and in a conversation, it also checks that the parts the style needs are there: the title bar, the composer, the page surface and the message list. A page that is still loading can look broken for a moment, so a problem counts only when it is still there 2 seconds later. If a check fails, the panel does not show the page. It shows an error, **Quick Chat can't show ChatGPT**, with two buttons:
-  - **Report Issue** (or Return) opens a new issue in this repository. The issue tells what the check found, the kind of page, and the Quick Chat and macOS versions. It does not include the page address or any chat text.
-  - **Try Again** loads the page again.
+- **Safe mode.** A moment after a page loads, and after each move to another page, the page script checks if the style hides the composer or the text of the messages. The notice below the messages does not count, because the style hides it on purpose. A page that is still loading can look broken for a moment, so a problem counts only when it is still there 2 seconds later. If a check fails, the style turns itself off for that page. You can still use the chat: the panel shows the plain ChatGPT page, with a small notice at the top, **ChatGPT changed its page**. The notice has two buttons:
+  - **Report** opens a new issue in this repository. The issue tells what the check found, the kind of page, and the Quick Chat and macOS versions. It does not include the page address or any chat text.
+  - **×** closes the notice.
+
+  The next move to another page turns the style on again and checks again. A part of the page that the style uses and that is gone (such as the title bar) does not turn the style off: only the style's rules for that part stop. The panel writes it to its log, and the daily page check reports it.
 
   The menu bar menu also says that ChatGPT changed its page.
 - **One list of page hooks.** `PageHooks.swift` lists every attribute, CSS variable, control, shortcut and storage key of chatgpt.com that Quick Chat uses, with what it is for and what users see if it breaks. A check fails when the style uses a hook that the list does not name.
@@ -212,7 +214,7 @@ If you build from source with a free Apple Development certificate (Xcode → Se
 
 - **It is a web view.** It shows chatgpt.com, not a native ChatGPT client. You sign in separately from any ChatGPT app. Your chats are regular ChatGPT conversations in your history (except temporary chats).
 - **Google sign-in can stop working.** It works because the panel identifies itself as Safari. Google blocks sign-in from embedded web views and can detect this at any time. Email, Apple and Microsoft sign-in do not have this risk.
-- **chatgpt.com can change.** When it changes, a part of the panel's style can stop working until Quick Chat is updated. If the panel can't show the chat, it shows an error with a button to report the change.
+- **chatgpt.com can change.** When it changes, a part of the panel's style can stop working until Quick Chat is updated. If the style hides the composer or the messages, the panel shows the chat without its style, with a notice and a button to report the change.
 - **Downloads and dialogs.** Downloads go to ~/Downloads and show in Finder. Some cases can fail, such as the right-click "Download Image" item. `alert()` and `confirm()` dialogs from the site do not show.
 - **It depends on ChatGPT app internals.** The Show Mini command name (`openAvatarOverlay`) is not documented. A ChatGPT update can rename it.
 - **The usage benefit will become smaller** when OpenAI's planned shared allowance is live (see [Announced, not live yet](#announced-not-live-yet-november-2026)). Only Instant answers will stay off it.
@@ -229,7 +231,7 @@ swiftc -swift-version 6 Sources/QuickChat/Features/QuickChat/QuickChatPageStyle.
 ```
 
 - `check-panel.py` builds the real panel in an isolated test app with a local page that has the same hooks as chatgpt.com. It checks the buttons, the shortcuts, the title bar, the size changes and the position.
-- `check-page-style.swift` checks the style on a local page: transparency, insets, corners, the message cut and fade, the hidden toolbars and the scroll bar. It also checks safe mode (the hidden composer and a missing title bar), that `PageHooks.swift` names every hook that the style uses, and that the screen checks of the daily page check find a new title bar button and a band behind the composer.
+- `check-page-style.swift` checks the style on a local page: transparency, insets, corners, the message cut and fade, the hidden toolbars and the scroll bar. It also checks safe mode (a hidden composer, hidden messages, a new temporary chat, and a missing title bar), that `PageHooks.swift` names every hook that the style uses, and that the screen checks of the daily page check find a new title bar button and a band behind the composer.
 - GitHub Actions builds the app and runs `check-page-style.swift` and `check-panel.py` on each push and pull request (`.github/workflows/checks.yml`).
 - To test the keybindings code (it uses only temporary files): `swift build && QUICKCHAT_SELFTEST=keymap .build/debug/QuickChat`.
 - `check-live.py` checks the style on the real chatgpt.com, with your Quick Chat session. It sends no messages. Run it when ChatGPT changes its page, to see which part lost its hook. Quit Quick Chat first.

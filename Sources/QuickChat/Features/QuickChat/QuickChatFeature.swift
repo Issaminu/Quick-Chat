@@ -11,7 +11,7 @@ final class QuickChatFeature: Feature {
     var title: String { "Quick Chat" }
     /// Shown in the menu while the panel cannot show the chat (safe mode).
     var statusText: String? {
-        isEnabled && chat.pageStyleOffReason != nil ? "ChatGPT changed its page: Quick Chat can't show it" : nil
+        isEnabled && chat.pageStyleOffReason != nil ? "ChatGPT changed its page: Quick Chat shows it without its style" : nil
     }
     private(set) var isEnabled = false
 

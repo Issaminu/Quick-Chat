@@ -39,7 +39,7 @@ final class PageMessages: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         guard message.frameInfo.isMainFrame, let body = message.body as? [String: Any] else { return }
         switch body["type"] as? String {
         case "state": state = body
-        case "safeMode": safeMode = body["reason"] as? String ?? "unknown"
+        case "safeMode": safeMode = body["reason"] as? String // null: the style is on again
         default: break
         }
     }

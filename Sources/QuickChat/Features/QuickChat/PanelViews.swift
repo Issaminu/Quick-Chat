@@ -91,59 +91,77 @@ final class LoadingView: PanelMaterialView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// Covers the page when the panel cannot show its chat (ChatGPT changed its page, see safe mode
-/// in `QuickChatPageStyle.script`). It has a button to report the change and a button to load
-/// the page again. A drag on it moves the panel.
-final class PageErrorView: PanelMaterialView {
+/// A small notice at the top of the page while the page style is off (safe mode): ChatGPT changed
+/// its page, and the style hid the composer or the messages. The page shows without the style
+/// and stays usable. The notice has a button to report the change, and a button to close it.
+final class PageChangeNotice: NSVisualEffectView {
     var onReport: (() -> Void)?
-    var onRetry: (() -> Void)?
-    let report = NSButton(title: "Report Issue", target: nil, action: nil)
-    let retry = NSButton(title: "Try Again", target: nil, action: nil)
-    let detail = NSTextField(wrappingLabelWithString: "")
+    let report = NSButton(title: "Report", target: nil, action: nil)
+    let dismiss = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close Notice")!
+                               .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))!,
+                           target: nil, action: nil)
+    let text = NSTextField(wrappingLabelWithString: "")
 
-    override init() {
-        super.init()
+    init() {
+        super.init(frame: .zero)
+        material = .menu
+        blendingMode = .withinWindow
+        state = .active
+        wantsLayer = true
+        layer?.cornerRadius = 12
+        layer?.cornerCurve = .continuous
+        layer?.masksToBounds = true
+        layer?.borderWidth = 1
+        layer?.borderColor = NSColor.separatorColor.cgColor
         isHidden = true
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("ChatGPT changed its page")
         let icon = NSImageView(image: NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)!)
-        icon.symbolConfiguration = .init(pointSize: 28, weight: .regular)
+        icon.symbolConfiguration = .init(pointSize: 13, weight: .regular)
         icon.contentTintColor = .secondaryLabelColor
-        let title = NSTextField(labelWithString: "Quick Chat can't show ChatGPT")
-        title.font = .systemFont(ofSize: 15, weight: .semibold)
-        title.alignment = .center
-        detail.font = .systemFont(ofSize: 13)
-        detail.textColor = .secondaryLabelColor
-        detail.alignment = .center
+        icon.setContentHuggingPriority(.required, for: .horizontal)
+        text.font = .systemFont(ofSize: 12)
+        text.textColor = .secondaryLabelColor
+        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         report.target = self
         report.action = #selector(reportPressed)
-        report.keyEquivalent = "\r"
         report.bezelStyle = .push
-        retry.target = self
-        retry.action = #selector(retryPressed)
-        retry.bezelStyle = .push
-        let buttons = NSStackView(views: [retry, report])
-        buttons.spacing = 8
-        let stack = NSStackView(views: [icon, title, detail, buttons])
-        stack.orientation = .vertical
-        stack.alignment = .centerX
-        stack.spacing = 10
-        stack.setCustomSpacing(18, after: detail)
+        report.controlSize = .small
+        report.setContentHuggingPriority(.required, for: .horizontal)
+        dismiss.target = self
+        dismiss.action = #selector(dismissPressed)
+        dismiss.isBordered = false
+        dismiss.contentTintColor = .secondaryLabelColor
+        dismiss.toolTip = "Close Notice"
+        dismiss.setContentHuggingPriority(.required, for: .horizontal)
+        let stack = NSStackView(views: [icon, text, report, dismiss])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
-            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
-            stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 32),
-            detail.widthAnchor.constraint(lessThanOrEqualToConstant: 320),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
         ])
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    /// `reason`: what the page style found (for example "composer" or "missing title bar").
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.borderColor = NSColor.separatorColor.cgColor
+        }
+    }
+
+    /// `reason`: what the page style found ("composer" or "messages").
     func show(reason: String) {
-        detail.stringValue = "ChatGPT changed its page, and the panel can't show the chat (\(Self.describe(reason))). "
-            + "Report it so that Quick Chat can be updated."
+        text.stringValue = "ChatGPT changed its page, and the style \(Self.describe(reason)). "
+            + "Quick Chat shows the page without its style."
         isHidden = false
     }
 
@@ -151,21 +169,15 @@ final class PageErrorView: PanelMaterialView {
 
     static func describe(_ reason: String) -> String {
         switch reason {
-        case "composer": "the style hid the text field"
-        case "messages": "the style hid the messages"
-        default: reason
+        case "composer": "hid the text field"
+        case "messages": "hid the messages"
+        default: "found a problem (\(reason))"
         }
     }
 
     @objc private func reportPressed() { onReport?() }
-    @objc private func retryPressed() { onRetry?() }
+    @objc private func dismissPressed() { hide() }
 
-    override var acceptsFirstResponder: Bool { true }
-    /// Return reports the change (Esc goes on to the panel, which hides).
-    override func keyDown(with event: NSEvent) {
-        if [36, 76].contains(event.keyCode) { onReport?() } else { super.keyDown(with: event) }
-    }
-    override func mouseDown(with event: NSEvent) { (window as? QuickChatPanel)?.trackDrag() }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 

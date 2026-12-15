@@ -33,20 +33,18 @@ final class QuickChatController: NSObject {
     /// Counts the searches, so only the result of the newest search shows.
     private var findRequest = 0
     private var loadingView: LoadingView?
-    private var errorView: PageErrorView?
+    private var pageChangeNotice: PageChangeNotice?
     private var pointerWatcher: PointerWatcher?
     /// The title bar shows while the pointer is over the panel, and for a moment after it leaves.
     private(set) var isTitleBarShown = true
-    /// Set while the panel cannot show the current page (safe mode): what the page style found.
-    /// The error view then covers the page.
+    /// Set while the page style is off for the current page (safe mode): what the style hid. The
+    /// page then shows without the style, with a notice at the top.
     private(set) var pageStyleOffReason: String? {
         didSet {
-            if let pageStyleOffReason { errorView?.show(reason: pageStyleOffReason) } else { errorView?.hide() }
-            headerButtons?.isPageError = pageStyleOffReason != nil
+            if let pageStyleOffReason { pageChangeNotice?.show(reason: pageStyleOffReason) } else { pageChangeNotice?.hide() }
+            headerButtons?.isStyleOff = pageStyleOffReason != nil
         }
     }
-    /// The page or the error view, for the keyboard.
-    private var focusTarget: NSView? { pageStyleOffReason != nil ? errorView : webView }
     private var hideTitleBar: Task<Void, Never>?
     /// Counts the title bar changes, so only the newest change starts its fade.
     private var titleBarChange = 0
@@ -141,7 +139,7 @@ final class QuickChatController: NSObject {
         }
         // The panel is non-activating: it takes key input, and the app in front stays active.
         panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(focusTarget)
+        panel.makeFirstResponder(webView)
         // No "entered" event comes when the panel appears under the pointer.
         setPointerInside(panel.frame.contains(NSEvent.mouseLocation), immediately: true)
         focusComposer()
@@ -195,7 +193,7 @@ final class QuickChatController: NSObject {
         DispatchQueue.main.async { [weak self] in
             guard let self, let panel = self.panel, panel.isVisible, !panel.isKeyWindow else { return }
             panel.makeKeyAndOrderFront(nil)
-            panel.makeFirstResponder(self.focusTarget)
+            panel.makeFirstResponder(self.webView)
         }
     }
 
@@ -221,7 +219,7 @@ final class QuickChatController: NSObject {
         headerButtons = nil
         findBar = nil
         loadingView = nil
-        errorView = nil
+        pageChangeNotice = nil
         pointerWatcher = nil
         hideTitleBar?.cancel()
         hideTitleBar = nil
@@ -296,15 +294,11 @@ final class QuickChatController: NSObject {
         findBar.onStep = { [weak self] backwards in self?.findNext(backwards: backwards) }
         findBar.onClose = { [weak self] in self?.closeFind(focusPage: true) }
         let loadingView = LoadingView()
-        let errorView = PageErrorView()
-        errorView.onReport = { [weak self] in self?.reportPageChange() }
-        errorView.onRetry = { [weak self] in
-            guard let self, let webView = self.webView else { return }
-            self.reload(webView)
-        }
+        let pageChangeNotice = PageChangeNotice()
+        pageChangeNotice.onReport = { [weak self] in self?.reportPageChange() }
         let cover = ResizeCover()
         panel.cover = cover
-        for view in [webView, cover, errorView, loadingView, headerButtons, findBar] {
+        for view in [webView, cover, pageChangeNotice, loadingView, headerButtons, findBar] {
             view.translatesAutoresizingMaskIntoConstraints = false
             background.addSubview(view)
         }
@@ -321,10 +315,10 @@ final class QuickChatController: NSObject {
             loadingView.trailingAnchor.constraint(equalTo: background.trailingAnchor),
             loadingView.topAnchor.constraint(equalTo: background.topAnchor),
             loadingView.bottomAnchor.constraint(equalTo: background.bottomAnchor),
-            errorView.leadingAnchor.constraint(equalTo: background.leadingAnchor),
-            errorView.trailingAnchor.constraint(equalTo: background.trailingAnchor),
-            errorView.topAnchor.constraint(equalTo: background.topAnchor),
-            errorView.bottomAnchor.constraint(equalTo: background.bottomAnchor),
+            // Below the page's own title bar, which shows while the style is off.
+            pageChangeNotice.topAnchor.constraint(equalTo: background.topAnchor, constant: Self.findBarTop),
+            pageChangeNotice.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: CGFloat(QuickChatPageStyle.composerInset)),
+            pageChangeNotice.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -CGFloat(QuickChatPageStyle.composerInset)),
             headerButtons.leadingAnchor.constraint(equalTo: background.leadingAnchor),
             headerButtons.trailingAnchor.constraint(equalTo: background.trailingAnchor),
             headerButtons.topAnchor.constraint(equalTo: background.topAnchor),
@@ -346,7 +340,7 @@ final class QuickChatController: NSObject {
         self.headerButtons = headerButtons
         self.findBar = findBar
         self.loadingView = loadingView
-        self.errorView = errorView
+        self.pageChangeNotice = pageChangeNotice
         systemAppearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.updateAppearance() }
         }
@@ -519,13 +513,18 @@ final class QuickChatController: NSObject {
         case "findResult":
             if findBar?.isHidden == false { findBar?.show(message) }
         case "safeMode":
-            // ChatGPT changed its page, and the panel cannot show the chat: the page style hid the
-            // composer or the messages, or a part that it needs is gone. The error view covers
-            // the page, with a button to report the change.
-            closeFind(focusPage: false)
-            pageStyleOffReason = message["reason"] as? String ?? "unknown"
-            panel?.makeFirstResponder(errorView)
-            log.error("Page style turned off (\(self.pageStyleOffReason ?? "", privacy: .public)). ChatGPT changed its page.")
+            // ChatGPT changed its page, and the page style hid the composer or the messages. The
+            // style is now off for this page, and a notice shows with a button to report the
+            // change. No reason: the style is on again (the page moved to another page).
+            pageStyleOffReason = message["reason"] as? String
+            if let reason = pageStyleOffReason {
+                log.error("Page style turned off (it hid the \(reason, privacy: .public)). ChatGPT changed its page.")
+            }
+        case "missingParts":
+            // A part of the page that the style uses is gone. The style's rules for it stop, and
+            // the page works; the daily page check reports it.
+            let parts = (message["parts"] as? [String] ?? []).joined(separator: ", ")
+            log.notice("Page parts that the style uses are gone: \(parts, privacy: .public)")
         case "state":
             // While the page loads, only Close shows; the page cannot use the other buttons yet.
             let ready = message["ready"] as? Bool == true
@@ -796,7 +795,6 @@ extension QuickChatController: WKUIDelegate, WKNavigationDelegate, WKDownloadDel
     /// until the page reports that it is ready. Other pages (such as sign-in) show as they load.
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         pageStyleOffReason = nil // a new page starts with the style on
-        if let panel, panel.firstResponder === errorView { panel.makeFirstResponder(webView) }
         applyPointerState()
         if QuickChatLocation(webView.url).isChatGPT { loadingView?.start() } else { loadingView?.stop() }
     }
@@ -836,7 +834,7 @@ extension QuickChatController: WKUIDelegate, WKNavigationDelegate, WKDownloadDel
         let info = Bundle.main.infoDictionary
         let version = "\(info?["CFBundleShortVersionString"] as? String ?? "unknown") (\(info?["CFBundleVersion"] as? String ?? "unknown"))"
         let body = """
-            Quick Chat showed "Quick Chat can't show ChatGPT".
+            Quick Chat turned its page style off and showed "ChatGPT changed its page".
 
             - What the page style found: \(reason)
             - Page: \(page)
@@ -844,7 +842,7 @@ extension QuickChatController: WKUIDelegate, WKNavigationDelegate, WKDownloadDel
             - macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)
             - Date: \(Date.now.formatted(.iso8601.year().month().day()))
 
-            What did you do before the error? (Do not paste chat text or chat links. They can be private.)
+            What did you do before the notice showed? (Do not paste chat text or chat links. They can be private.)
             """
         var components = URLComponents(string: "https://github.com/Issaminu/Quick-Chat/issues/new")!
         components.queryItems = [URLQueryItem(name: "title", value: "ChatGPT changed its page: \(reason)"),
